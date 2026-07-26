@@ -22,7 +22,7 @@
 - [ ] validate playback and seeking with IINA against a real WebDAV server
 - [x] unit tests for the XML parser
 - [x] integration tests with a local fake WebDAV server
-- [ ] installation and configuration documentation
+- [x] installation and configuration documentation
 
 ---
 
@@ -39,8 +39,8 @@
 ## Quality criteria
 
 - [x] no network requests or business logic in `View()`
-- [ ] no secrets in files, logs, or error messages
+- [x] no secrets in files, logs, or error messages
 - [x] no information communicated through color alone
-- [ ] distinct errors for invalid URLs, rejected authentication, unavailable
+- [x] distinct errors for invalid URLs, rejected authentication, unavailable
       servers, and invalid WebDAV responses
 - [x] navigation usable without knowing Vim shortcuts

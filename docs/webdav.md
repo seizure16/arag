@@ -27,8 +27,8 @@ The `ARAG_PASSWORD` environment variable can provide the secret in automated
 environments. It must not be displayed, logged, or stored permanently in a
 configuration file.
 
-The configuration file never contains the password in plain text. Storage in
-the operating system's secure credential store is planned after the MVP.
+arag does not currently persist configuration or credentials. Optional storage
+in the operating system's secure credential store is planned after the MVP.
 
 ## Navigation
 
@@ -55,7 +55,7 @@ The client never parses HTML or falls back to an HTML directory listing.
 
 ## Network behavior
 
-Proposed default values:
+Default values:
 
 - 10 seconds for connection establishment and response headers;
 - 30 seconds to complete a navigation `PROPFIND` request.

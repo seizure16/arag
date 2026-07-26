@@ -1,0 +1,73 @@
+name: Bug report
+description: Report reproducible incorrect behavior in arag.
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve arag. Never include a password, authorization header, stream token, or unredacted private WebDAV URL.
+
+  - type: input
+    id: revision
+    attributes:
+      label: Version or commit
+      description: Provide the release version or commit hash you tested.
+      placeholder: "git rev-parse --short HEAD"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal
+      description: Name and version of the terminal application.
+      placeholder: "Terminal.app 2.14"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Describe the smallest sequence that reproduces the issue.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics
+      description: Include relevant errors only after removing credentials, private URLs, and tokens.
+      render: text
+
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Sensitive information
+      options:
+        - label: I have removed credentials, private URLs, and stream tokens.
+          required: true

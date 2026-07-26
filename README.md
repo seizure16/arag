@@ -1,68 +1,142 @@
 # arag
 
-arag is a terminal WebDAV file browser written in Go with Bubble Tea V2. It
-lets users browse a remote server and open media in an external player.
+[![CI](https://github.com/16ur/arag/actions/workflows/ci.yml/badge.svg)](https://github.com/16ur/arag/actions/workflows/ci.yml)
 
-The project aims to work with any standard WebDAV server. Seedhost is the first
-supported preset because it is the project's initial use case.
+arag is a responsive terminal WebDAV browser written in Go with Bubble Tea V2.
+It connects to standard WebDAV servers, browses remote directories lazily, and
+opens supported videos in an external player.
 
-## Project status
+Seedhost is the first built-in preset, not a dependency of the WebDAV client.
+Custom WebDAV servers remain supported.
 
-arag is under development. It can currently connect to a WebDAV server, browse
-directories, inspect entries, and open supported videos in IINA through a
-temporary authenticated streaming endpoint. Its responsive terminal interface
-adapts to light and dark backgrounds and keeps complete metadata available on
-both wide and narrow terminals. The MVP provides:
+## Status
 
-- connection to a WebDAV server;
-- directory browsing without loading the entire tree;
-- navigation with the arrow keys or `hjkl`;
-- video playback in IINA after confirmation.
+arag is in active development and does not have a stable release yet. The
+current MVP can:
 
-IINA is the player targeted by the MVP, but the architecture will support
-other players, including VLC.
+- connect through the interactive Seedhost preset or a custom WebDAV URL;
+- authenticate once per in-memory session;
+- browse directories with arrow keys or `hjkl`;
+- inspect complete file and directory metadata;
+- display responsive built-in keyboard help;
+- open MKV and MP4 videos in IINA after confirmation;
+- stream authenticated media through a temporary loopback-only endpoint.
 
-See the [roadmap](docs/ROADMAP.md) for the planned scope.
+WebDAV browsing is designed to remain portable. MVP video playback currently
+requires macOS and [IINA](https://iina.io/). The player contract is independent
+from IINA so that other players can be added later.
 
-## Run arag
+## Requirements
 
-Launch the interactive connection screen with:
+- Go 1.26.5 or later;
+- access to a standard WebDAV server;
+- macOS and IINA for video playback in the MVP.
 
-```bash
-go run ./cmd/arag
-```
+## Install from source
 
-Seedhost is selected by default. Entering a username automatically generates
-`https://mud.seedhost.eu/<username>/webdav`; only the username and password are
-required. Select `Custom WebDAV` to enter another standard WebDAV server URL.
-The password is masked and remains in memory only for the current session. A
-successful connection opens the server root in the file browser.
-
-Advanced users and automated environments can still start directly with:
+Clone the repository and install the command with the Go toolchain:
 
 ```bash
-go run ./cmd/arag \
-  -url "https://mud.seedhost.eu/USERNAME/webdav" \
-  -user "USERNAME"
+git clone https://github.com/16ur/arag.git
+cd arag
+go install ./cmd/arag
 ```
 
-In direct mode, the password is requested without being displayed. Once the
-browser opens, use the arrow keys or `j`/`k` to move the selection, `Enter` or
-`l` to open a directory, `i` to inspect the complete selected entry, the left
-arrow or `h` to return to the parent directory, `?` to display the built-in
-help, and `q` to open the quit confirmation. `Ctrl+C` remains available for an
-immediate exit. Pressing
-`Enter` or `l` on an MKV or MP4 file opens a confirmation prompt. Confirming
-starts a temporary local stream and opens it in IINA. IINA receives neither
-the WebDAV password nor the remote media URL. Closing arag also stops the local
-stream.
-
-To display all available options:
+The binary is installed in `GOBIN`, or in the `bin` directory of the first
+`GOPATH` entry when `GOBIN` is unset. Ensure that directory is available in
+your `PATH`, then start arag with:
 
 ```bash
-go run ./cmd/arag -h
+arag
 ```
 
-For automated environments, the password can be provided through
-`ARAG_PASSWORD`. This is less secure than interactive input and should not be
-stored permanently in a configuration file or shell history.
+To build a repository-local binary instead:
+
+```bash
+make build
+./bin/arag
+```
+
+The repository-local build requires Make. Developers use the same Make targets
+for formatting and quality checks.
+
+## Connect
+
+Running `arag` without arguments opens the interactive connection screen.
+Seedhost is selected by default. Entering a username generates:
+
+```text
+https://mud.seedhost.eu/<username>/webdav
+```
+
+Only the username and password are required for that preset. Select
+`Custom WebDAV` to enter another standard WebDAV URL. The password is masked,
+kept in memory for the current session, and never written by arag.
+
+Advanced users and automated environments can bypass the connection screen:
+
+```bash
+arag \
+  -url "https://example.com/webdav" \
+  -user "USERNAME" \
+  -timeout 30s
+```
+
+Direct mode requests the password without displaying it. `ARAG_PASSWORD` can
+provide the password in automated environments, but environment variables are
+less secure than interactive input and must not be stored in shell history or
+committed files.
+
+Run `arag -h` to display all command-line options.
+
+## Keyboard shortcuts
+
+- up/down arrows or `j`/`k`: move the selection;
+- `Enter` or `l`: open the selected directory or file;
+- left arrow, `h`, or `Backspace`: return to the parent directory;
+- `i`: inspect complete entry details;
+- `?`: open or close built-in help;
+- `q`: open the quit confirmation;
+- `Ctrl+C`: quit immediately.
+
+Opening an MKV or MP4 file first displays a confirmation. Confirming creates a
+temporary authenticated stream and opens it in IINA. IINA receives neither the
+WebDAV password nor the remote media URL.
+
+## Security
+
+arag keeps WebDAV credentials in memory for the application session. During
+playback, authentication remains inside a temporary HTTP endpoint bound to
+`127.0.0.1` with a random path token. Closing arag stops that endpoint.
+
+Never include real credentials, private URLs, authorization headers, or stream
+tokens in issues. Report suspected vulnerabilities according to the
+[security policy](SECURITY.md).
+
+## Development
+
+The repository provides these common commands:
+
+| Command | Purpose |
+| --- | --- |
+| `make run` | Run arag from source |
+| `make build` | Build `bin/arag` |
+| `make test` | Run all tests |
+| `make test-race` | Run tests with the race detector |
+| `make coverage` | Write `coverage.out` |
+| `make format` | Format Go source files |
+| `make check` | Check formatting, modules, vet, and tests |
+
+Run `make check` and `make test-race` before submitting a change. GitHub Actions
+runs the same checks for every push and pull request.
+
+## Documentation
+
+- [Project overview](docs/PROJECT_OVERVIEW.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Terminal interface](docs/tui.md)
+- [WebDAV behavior](docs/webdav.md)
+- [Architecture decisions](docs/DECISIONS.md)
+- [Roadmap](docs/ROADMAP.md)
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change.
