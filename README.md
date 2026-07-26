@@ -1,13 +1,10 @@
+
 # arag
-
-[![CI](https://github.com/16ur/arag/actions/workflows/ci.yml/badge.svg)](https://github.com/16ur/arag/actions/workflows/ci.yml)
-
-arag is a responsive terminal WebDAV browser written in Go with Bubble Tea V2.
-It connects to standard WebDAV servers, browses remote directories lazily, and
-opens supported videos in an external player.
-
-Seedhost is the first built-in preset, not a dependency of the WebDAV client.
-Custom WebDAV servers remain supported.
+[![CI](https://github.com/16ur/arag/actions/workflows/ci.yml/badge.svg)](https://github.com/16ur/arag/actions/workflows/ci.yml) \
+arag connects to standard WebDAV servers, browses remote directories lazily, and
+opens supported videos in an external player. </br></br>
+*Seedhost is the first built-in preset, not a dependency of the WebDAV client.
+Custom WebDAV servers remain supported.*
 
 ## Status
 
