@@ -43,10 +43,21 @@ go install ./cmd/arag
 ```
 
 The binary is installed in `GOBIN`, or in the `bin` directory of the first
-`GOPATH` entry when `GOBIN` is unset. Ensure that directory is available in
-your `PATH`, then start arag with:
+`GOPATH` entry when `GOBIN` is unset.
+
+When `go env GOBIN` is empty, add the default Go binary directory to your
+shell configuration. For zsh:
 
 ```bash
+echo 'export PATH="$PATH:$(go env GOPATH)/bin"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+If `go env GOBIN` returns a custom directory, add that directory to `PATH`
+instead. Verify the installation and start arag with:
+
+```bash
+command -v arag
 arag
 ```
 
