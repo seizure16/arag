@@ -1,14 +1,16 @@
 GO ?= go
 BINARY ?= arag
 BUILD_DIR ?= bin
+VERSION ?= dev
 GO_FILES := $(shell find . -type f -name '*.go' -not -path './vendor/*')
 
-.PHONY: help build install run test test-race coverage vet format format-check tidy-check check clean
+.PHONY: help build install release run test test-race coverage vet format format-check tidy-check check clean
 
 help:
 	@echo "Available targets:"
 	@echo "  build         Build $(BUILD_DIR)/$(BINARY)"
 	@echo "  install       Install arag with the Go toolchain"
+	@echo "  release       Build release archives for VERSION=vX.Y.Z"
 	@echo "  run           Run arag from source"
 	@echo "  test          Run the test suite"
 	@echo "  test-race     Run tests with the race detector"
@@ -20,10 +22,17 @@ help:
 
 build:
 	mkdir -p $(BUILD_DIR)
-	$(GO) build -trimpath -o $(BUILD_DIR)/$(BINARY) ./cmd/arag
+	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o $(BUILD_DIR)/$(BINARY) ./cmd/arag
 
 install:
-	$(GO) install ./cmd/arag
+	$(GO) install -ldflags "-X main.version=$(VERSION)" ./cmd/arag
+
+release:
+	@if [ "$(VERSION)" = "dev" ]; then \
+		echo "VERSION must be a release tag such as v0.1.0"; \
+		exit 1; \
+	fi
+	GO="$(GO)" ./scripts/build-release.sh "$(VERSION)"
 
 run:
 	$(GO) run ./cmd/arag
@@ -57,4 +66,4 @@ tidy-check:
 check: format-check tidy-check vet test
 
 clean:
-	rm -rf $(BUILD_DIR) coverage.out
+	rm -rf $(BUILD_DIR) dist coverage.out

@@ -32,7 +32,8 @@
 - [ ] VLC support
 - [ ] optional storage in the operating system's secure credential store
 - [ ] additional WebDAV presets
-- [ ] prebuilt binaries for supported platforms
+- [x] prebuilt binaries for supported platforms
+- [ ] signed and notarized macOS binaries
 - [ ] search within the current directory
 - [ ] persistent navigation history
 

@@ -32,6 +32,31 @@ from IINA so that other players can be added later.
 - access to a standard WebDAV server;
 - macOS and IINA for video playback in the MVP.
 
+## Install a release
+
+Each release provides two prebuilt macOS archives:
+
+- `darwin_arm64` for Apple Silicon Macs;
+- `darwin_amd64` for Intel Macs.
+
+Run `uname -m` to identify the current architecture, then download the matching
+archive and `checksums.txt` from the GitHub release. For example, for
+`v0.1.0` on Apple Silicon:
+
+```bash
+grep 'arag_0.1.0_darwin_arm64.tar.gz' checksums.txt | shasum -a 256 -c -
+tar -xzf arag_0.1.0_darwin_arm64.tar.gz
+sudo install arag_0.1.0_darwin_arm64/arag /usr/local/bin/arag
+arag --version
+```
+
+The checksum command must report `OK`. Replace `arm64` with `amd64` when
+installing on an Intel Mac.
+
+Initial release binaries are not signed or notarized. Depending on macOS
+security settings and the download method, macOS may refuse to run them. In
+that case, install from source instead of disabling system security controls.
+
 ## Install from source
 
 Clone the repository and install the command with the Go toolchain:
@@ -98,7 +123,8 @@ provide the password in automated environments, but environment variables are
 less secure than interactive input and must not be stored in shell history or
 committed files.
 
-Run `arag -h` to display all command-line options.
+Run `arag -h` to display all command-line options or `arag --version` to print
+the installed version.
 
 ## Keyboard shortcuts
 
@@ -132,6 +158,7 @@ The repository provides these common commands:
 | --- | --- |
 | `make run` | Run arag from source |
 | `make build` | Build `bin/arag` |
+| `make release VERSION=vX.Y.Z` | Build macOS release archives |
 | `make test` | Run all tests |
 | `make test-race` | Run tests with the race detector |
 | `make coverage` | Write `coverage.out` |
@@ -148,6 +175,7 @@ runs the same checks for every push and pull request.
 - [Terminal interface](docs/tui.md)
 - [WebDAV behavior](docs/webdav.md)
 - [Architecture decisions](docs/DECISIONS.md)
+- [Release process](docs/RELEASING.md)
 - [Roadmap](docs/ROADMAP.md)
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change.

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,8 @@ import (
 )
 
 const passwordEnvironmentVariable = "ARAG_PASSWORD"
+
+var version string
 
 type directoryReader interface {
 	ReadDir(context.Context, *url.URL) ([]webdav.Entry, error)
@@ -86,8 +89,9 @@ func run(
 	baseURL := flags.String("url", "", "WebDAV root URL (skips the interactive connection screen)")
 	username := flags.String("user", "", "WebDAV username")
 	timeout := flags.Duration("timeout", 30*time.Second, "maximum duration of a WebDAV request")
+	showVersion := flags.Bool("version", false, "print version and exit")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: arag [-url URL] [-user USERNAME] [-timeout DURATION]")
+		fmt.Fprintln(stderr, "Usage: arag [-url URL] [-user USERNAME] [-timeout DURATION] [-version]")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Launches an interactive WebDAV connection screen when no URL is provided.")
 		fmt.Fprintln(stderr, "With -url, the password is entered without echo and is not stored.")
@@ -100,6 +104,10 @@ func run(
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	if *showVersion {
+		fmt.Fprintf(stdout, "arag %s\n", applicationVersion())
+		return nil
 	}
 	if strings.TrimSpace(*baseURL) == "" {
 		model := app.NewConnectionModel(
@@ -137,6 +145,17 @@ func run(
 		return fmt.Errorf("run terminal interface: %w", err)
 	}
 	return nil
+}
+
+func applicationVersion() string {
+	if version != "" {
+		return version
+	}
+	build, ok := debug.ReadBuildInfo()
+	if ok && build.Main.Version != "" && build.Main.Version != "(devel)" {
+		return build.Main.Version
+	}
+	return "dev"
 }
 
 func runInterface(

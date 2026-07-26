@@ -130,6 +130,45 @@ func TestRunUsesEnvironmentPassword(t *testing.T) {
 	}
 }
 
+func TestRunPrintsVersionWithoutStartingApplication(t *testing.T) {
+	t.Parallel()
+
+	var stdout bytes.Buffer
+	err := run(
+		context.Background(),
+		[]string{"--version"},
+		0,
+		&stdout,
+		&bytes.Buffer{},
+		func(string) string {
+			t.Fatal("version must not read the environment")
+			return ""
+		},
+		func(uintptr) ([]byte, error) {
+			t.Fatal("version must not read a password")
+			return nil, nil
+		},
+		func(webdav.Config) (directoryReader, error) {
+			t.Fatal("version must not create a WebDAV client")
+			return nil, nil
+		},
+		func(string, string) player.Player {
+			t.Fatal("version must not create a player")
+			return nil
+		},
+		func(context.Context, *app.Model, uintptr, io.Writer) error {
+			t.Fatal("version must not start the interface")
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("run() error = %v", err)
+	}
+	if stdout.String() != "arag dev\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
 func TestSessionFactoryAuthenticatesAndLoadsRoot(t *testing.T) {
 	t.Parallel()
 
