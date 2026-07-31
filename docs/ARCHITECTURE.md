@@ -98,6 +98,26 @@ Responsibilities:
 Non-sensitive configuration may be stored in a file. Secrets are never written
 to it in plain text.
 
+---
+
+## Watched history
+
+Responsibilities:
+
+- retain manually marked videos between application sessions;
+- persist changes atomically in the user configuration directory;
+- keep file permissions restricted to the current user;
+- store only opaque identifiers rather than server URLs or file names.
+
+The identifier is a SHA-256 digest derived from the connection scope and the
+normalized media URL. Credentials, URL queries, and fragments are excluded.
+The UI keeps the loaded identifiers in model state, while a Bubble Tea command
+performs each disk write. `View()` only renders the resulting watched flags.
+
+Watched state remains local and never requires `PROPPATCH` or another mutation
+of the WebDAV server. This keeps the feature compatible with read-only and
+standard WebDAV servers.
+
 ## Main flow
 
 1. Without a command-line URL, the UI displays the WebDAV connection form.
@@ -115,7 +135,9 @@ to it in plain text.
 9. The player opens the temporary local URL without receiving WebDAV
    credentials.
 10. The temporary endpoint remains available while arag is running and closes
-   when it is replaced or the application exits.
+    when it is replaced or the application exits.
+11. Pressing `w` on a video saves its watched state locally and refreshes the
+    visible marker after the write succeeds.
 
 When a command-line URL is provided, configuration creates the same client and
 player before starting Bubble Tea, preserving a non-interactive entry path for

@@ -55,6 +55,7 @@ func TestRunBuildsClientAndStartsInterface(t *testing.T) {
 			passwordReads++
 			return []byte("secret"), nil
 		},
+		nil,
 		func(config webdav.Config) (directoryReader, error) {
 			receivedConfig = config
 			return fakeReader{}, nil
@@ -115,6 +116,7 @@ func TestRunUsesEnvironmentPassword(t *testing.T) {
 			t.Fatal("password reader must not be called")
 			return nil, nil
 		},
+		nil,
 		func(config webdav.Config) (directoryReader, error) {
 			receivedPassword = config.Password
 			return fakeReader{}, nil
@@ -146,6 +148,10 @@ func TestRunPrintsVersionWithoutStartingApplication(t *testing.T) {
 		},
 		func(uintptr) ([]byte, error) {
 			t.Fatal("version must not read a password")
+			return nil, nil
+		},
+		func() (app.WatchedHistory, error) {
+			t.Fatal("version must not load watched history")
 			return nil, nil
 		},
 		func(webdav.Config) (directoryReader, error) {
@@ -211,6 +217,18 @@ func TestSessionFactoryAuthenticatesAndLoadsRoot(t *testing.T) {
 	if session.Client != reader || len(session.Entries) != 1 || session.Entries[0].Name != "Movies" {
 		t.Fatal("session does not contain the authenticated root data")
 	}
+	if session.WatchedScope != "https://example.com/webdav\x00seiz" {
+		t.Fatalf("watched scope = %q", session.WatchedScope)
+	}
+}
+
+func TestWatchedScopeNormalizesServerAndUsername(t *testing.T) {
+	t.Parallel()
+
+	got := watchedScope(" HTTPS://EXAMPLE.COM/webdav/?token=ignored#fragment ", " alice ")
+	if got != "https://example.com/webdav\x00alice" {
+		t.Fatalf("watchedScope() = %q", got)
+	}
 }
 
 func TestRunStartsConnectionScreenWithoutURL(t *testing.T) {
@@ -224,6 +242,7 @@ func TestRunStartsConnectionScreenWithoutURL(t *testing.T) {
 			t.Fatal("password reader must not be called before the connection form")
 			return nil, nil
 		},
+		nil,
 		func(webdav.Config) (directoryReader, error) {
 			t.Fatal("client factory must not be called before form submission")
 			return nil, nil
@@ -257,6 +276,7 @@ func TestRunPropagatesInterfaceError(t *testing.T) {
 		&bytes.Buffer{},
 		func(string) string { return "" },
 		func(uintptr) ([]byte, error) { return nil, nil },
+		nil,
 		func(webdav.Config) (directoryReader, error) { return fakeReader{}, nil },
 		successfulPlayerFactory,
 		func(context.Context, *app.Model, uintptr, io.Writer) error { return want },

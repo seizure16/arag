@@ -55,9 +55,10 @@ type ConnectionDefaults struct {
 
 // Session contains the authenticated dependencies required by the browser.
 type Session struct {
-	Client  DirectoryReader
-	Player  player.Player
-	Entries []webdav.Entry
+	Client       DirectoryReader
+	Player       player.Player
+	Entries      []webdav.Entry
+	WatchedScope string
 }
 
 // SessionFactory authenticates a WebDAV session and loads its root entries.

@@ -18,6 +18,7 @@ import (
 	"github.com/16ur/arag/internal/app"
 	"github.com/16ur/arag/internal/player"
 	"github.com/16ur/arag/internal/streaming"
+	"github.com/16ur/arag/internal/watched"
 	"github.com/16ur/arag/internal/webdav"
 	"github.com/charmbracelet/x/term"
 )
@@ -38,6 +39,8 @@ type passwordReader func(uintptr) ([]byte, error)
 
 type interfaceRunner func(context.Context, *app.Model, uintptr, io.Writer) error
 
+type watchedHistoryFactory func() (app.WatchedHistory, error)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -50,6 +53,9 @@ func main() {
 		os.Stderr,
 		os.Getenv,
 		term.ReadPassword,
+		func() (app.WatchedHistory, error) {
+			return watched.OpenDefault()
+		},
 		func(config webdav.Config) (directoryReader, error) {
 			return webdav.NewClient(config)
 		},
@@ -79,6 +85,7 @@ func run(
 	stderr io.Writer,
 	getenv func(string) string,
 	readPassword passwordReader,
+	newWatchedHistory watchedHistoryFactory,
 	newClient clientFactory,
 	newPlayer playerFactory,
 	startInterface interfaceRunner,
@@ -109,11 +116,20 @@ func run(
 		fmt.Fprintf(stdout, "arag %s\n", applicationVersion())
 		return nil
 	}
+	var watchHistory app.WatchedHistory
+	if newWatchedHistory != nil {
+		var historyErr error
+		watchHistory, historyErr = newWatchedHistory()
+		if historyErr != nil {
+			fmt.Fprintf(stderr, "Warning: watched history is disabled: %s\n", historyErr)
+		}
+	}
 	if strings.TrimSpace(*baseURL) == "" {
 		model := app.NewConnectionModel(
 			ctx,
 			newSessionFactory(*timeout, newClient, newPlayer),
 			app.ConnectionDefaults{Username: *username},
+			watchHistory,
 		)
 		if err := startInterface(ctx, model, stdinFD, stdout); err != nil {
 			return fmt.Errorf("run terminal interface: %w", err)
@@ -140,7 +156,7 @@ func run(
 		return errors.New("configure video player: player is unavailable")
 	}
 
-	model := app.NewModel(ctx, client, videoPlayer)
+	model := app.NewModel(ctx, client, videoPlayer, watchHistory, watchedScope(*baseURL, *username))
 	if err := startInterface(ctx, model, stdinFD, stdout); err != nil {
 		return fmt.Errorf("run terminal interface: %w", err)
 	}
@@ -199,11 +215,30 @@ func newSessionFactory(
 			return app.Session{}, errors.New("configure video player: player is unavailable")
 		}
 		return app.Session{
-			Client:  client,
-			Player:  videoPlayer,
-			Entries: entries,
+			Client:       client,
+			Player:       videoPlayer,
+			Entries:      entries,
+			WatchedScope: watchedScope(config.BaseURL, config.Username),
 		}, nil
 	}
+}
+
+func watchedScope(baseURL, username string) string {
+	normalizedURL := strings.TrimSpace(baseURL)
+	parsedURL, err := url.Parse(normalizedURL)
+	if err == nil {
+		parsedURL.Scheme = strings.ToLower(parsedURL.Scheme)
+		parsedURL.Host = strings.ToLower(parsedURL.Host)
+		parsedURL.User = nil
+		parsedURL.Path = strings.TrimRight(parsedURL.Path, "/")
+		parsedURL.RawPath = ""
+		parsedURL.RawQuery = ""
+		parsedURL.ForceQuery = false
+		parsedURL.Fragment = ""
+		parsedURL.RawFragment = ""
+		normalizedURL = parsedURL.String()
+	}
+	return normalizedURL + "\x00" + strings.TrimSpace(username)
 }
 
 func getPassword(

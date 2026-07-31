@@ -135,3 +135,24 @@ transitioning to the file browser.
 Command-line connection options remain supported and bypass the form. The
 password field is cleared after a successful connection, and credentials are
 never persisted by the form.
+
+---
+
+# ADR 009: Local watched-video history
+
+## Context
+
+WebDAV does not provide a portable watched-video state. Custom WebDAV
+properties require write access and are not handled consistently by every
+server, while sidecar files would clutter remote directories.
+
+## Decision
+
+Store watched-video state locally in the operating system's user configuration
+directory. The TUI toggles the selected supported video with `w` and displays a
+textual `✓` marker in addition to any styling.
+
+The history file contains only opaque SHA-256 identifiers derived from the
+connection scope and normalized media URL. It does not contain credentials,
+remote URLs, or file names. Writes are atomic and use owner-only permissions.
+Renaming or moving a remote file may cause it to be treated as a new video.

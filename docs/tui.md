@@ -49,6 +49,7 @@ available to bypass the form.
 - `Enter` or `l`: enter a directory or select a file;
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: show or hide details for the selected entry;
+- `w`: mark or unmark the selected video as watched;
 - `?`: show or hide the built-in help;
 - `Esc`: close the details dialog;
 - `q`: open the quit confirmation;
@@ -92,6 +93,7 @@ directory. The dialog displays:
 
 - the complete name;
 - the entry type;
+- the watched state for supported videos;
 - the file size, when relevant;
 - the modification date, when available;
 - the ETag, when available;
@@ -107,8 +109,14 @@ directory sizes because that would require recursively loading the remote
 tree.
 
 File rows also display their size, aligned to the right of the uniform name
-column. The selected row uses a full-width accent background and retains the
-`>` marker, so selection never depends on color alone.
+column. Watched videos display a `✓` marker before their name. The selected row
+uses a full-width accent background and retains the `>` marker, so neither
+selection nor watched state depends on color alone.
+
+The watched state is local to arag and does not modify the WebDAV server.
+Pressing `w` persists the new state in a Bubble Tea command and reports success
+or failure in the notification line. Directories and unsupported files cannot
+be marked as watched.
 
 Below 80 columns, the metadata panel is hidden automatically and the file list
 uses the complete width. Complete metadata remains available with `i`.

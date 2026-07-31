@@ -35,6 +35,26 @@ type fakeVideoPlayer struct {
 	calls     int
 }
 
+type watchedChange struct {
+	identifier string
+	watched    bool
+}
+
+type fakeWatchedHistory struct {
+	identifiers []string
+	changes     []watchedChange
+	err         error
+}
+
+func (history *fakeWatchedHistory) IDs() []string {
+	return append([]string(nil), history.identifiers...)
+}
+
+func (history *fakeWatchedHistory) Set(identifier string, watched bool) error {
+	history.changes = append(history.changes, watchedChange{identifier: identifier, watched: watched})
+	return history.err
+}
+
 func (videoPlayer *fakeVideoPlayer) Open(_ context.Context, mediaURL *url.URL) error {
 	videoPlayer.calls++
 	videoPlayer.openedURL = cloneURL(mediaURL)
@@ -63,7 +83,7 @@ func TestModelLoadsAndSortsRootEntries(t *testing.T) {
 		{Name: "video.mkv", Size: 2048},
 		{Name: "Movies", IsCollection: true},
 	}}
-	model := NewModel(context.Background(), reader, player.Unavailable{})
+	model := NewModel(context.Background(), reader, player.Unavailable{}, nil, "")
 
 	runInit(t, model)
 	result := model
@@ -75,7 +95,7 @@ func TestModelLoadsAndSortsRootEntries(t *testing.T) {
 	}
 
 	view := viewText(result)
-	if !strings.Contains(view, "> Movies/") || !strings.Contains(view, "2.0 KiB") {
+	if !strings.Contains(view, ">   Movies/") || !strings.Contains(view, "2.0 KiB") {
 		t.Errorf("View() = %q", view)
 	}
 }
@@ -102,7 +122,7 @@ func TestModelDisplaysAndRetriesError(t *testing.T) {
 	t.Parallel()
 
 	reader := &fakeDirectoryReader{err: webdav.ErrAuthentication}
-	model := NewModel(context.Background(), reader, player.Unavailable{})
+	model := NewModel(context.Background(), reader, player.Unavailable{}, nil, "")
 	runInit(t, model)
 	if got := viewText(model); !strings.Contains(got, "server rejected the credentials") {
 		t.Fatalf("View() = %q", got)
@@ -123,7 +143,7 @@ func TestModelDisplaysAndRetriesError(t *testing.T) {
 func TestModelDisplaysLoadingAndEmptyStates(t *testing.T) {
 	t.Parallel()
 
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	if got := viewText(model); !strings.Contains(got, "Loading directory") {
 		t.Fatalf("loading View() = %q", got)
 	}
@@ -137,7 +157,7 @@ func TestModelViewDoesNotPerformIO(t *testing.T) {
 	t.Parallel()
 
 	reader := &fakeDirectoryReader{}
-	model := NewModel(context.Background(), reader, player.Unavailable{})
+	model := NewModel(context.Background(), reader, player.Unavailable{}, nil, "")
 	_ = model.View()
 	_ = model.View()
 	if reader.calls != 0 {
@@ -159,7 +179,7 @@ func TestModelNavigatesIntoDirectoryAndBack(t *testing.T) {
 			{Name: "Movies", URL: moviesURL, IsCollection: true},
 		},
 	}}
-	model := NewModel(context.Background(), reader, player.Unavailable{})
+	model := NewModel(context.Background(), reader, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: reader.entriesByPath["/"]})
 	model.Update(key("down"))
 
@@ -197,7 +217,7 @@ func TestModelNavigatesIntoDirectoryAndBack(t *testing.T) {
 func TestModelAsksForConfirmationBeforeOpeningVideo(t *testing.T) {
 	t.Parallel()
 
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{
 		Name: "A Movie.MKV",
 		Size: 2 << 30,
@@ -232,7 +252,7 @@ func TestModelConfirmsVideoThroughPlayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	videoPlayer := &fakeVideoPlayer{}
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, videoPlayer)
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, videoPlayer, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{Name: "video.mp4", URL: mediaURL}}})
 	model.Update(key("enter"))
 	_, command := model.Update(key("enter"))
@@ -259,7 +279,7 @@ func TestModelDisplaysPlayerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	videoPlayer := &fakeVideoPlayer{err: errors.New("launch failed")}
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, videoPlayer)
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, videoPlayer, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{Name: "video.mkv", URL: mediaURL}}})
 	model.Update(key("enter"))
 	_, command := model.Update(key("enter"))
@@ -276,7 +296,7 @@ func TestModelDisplaysUnavailablePlayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{Name: "video.mp4", URL: mediaURL}}})
 	model.Update(key("enter"))
 	_, command := model.Update(key("enter"))
@@ -296,6 +316,123 @@ func TestModelRejectsUnsupportedFile(t *testing.T) {
 	}
 	if !strings.Contains(viewText(model), "! Unsupported file type. Only MKV and MP4 videos") {
 		t.Fatalf("View() = %q", model.View().Content)
+	}
+}
+
+func TestModelMarksAndUnmarksVideoAsWatched(t *testing.T) {
+	t.Parallel()
+
+	mediaURL, err := url.Parse("https://example.com/webdav/movie.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := &fakeWatchedHistory{}
+	model := NewModel(
+		context.Background(),
+		&fakeDirectoryReader{},
+		player.Unavailable{},
+		history,
+		"https://example.com/webdav\x00alice",
+	)
+	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{Name: "movie.mkv", URL: mediaURL}}})
+
+	_, command := model.Update(key("w"))
+	if command == nil || !model.savingWatched {
+		t.Fatal("w did not start saving watched history")
+	}
+	model.Update(command())
+	if len(history.changes) != 1 || !history.changes[0].watched {
+		t.Fatalf("history changes = %+v", history.changes)
+	}
+	view := viewText(model)
+	if !strings.Contains(view, "> ✓ movie.mkv") || !strings.Contains(view, "Video marked as watched") {
+		t.Fatalf("watched View() = %q", view)
+	}
+	model.Update(key("i"))
+	if !strings.Contains(viewText(model), "Watched   Yes") {
+		t.Fatalf("details do not show watched state: %q", viewText(model))
+	}
+	model.Update(key("esc"))
+
+	_, command = model.Update(key("w"))
+	if command == nil {
+		t.Fatal("second w did not start removing watched state")
+	}
+	model.Update(command())
+	if len(history.changes) != 2 || history.changes[1].watched {
+		t.Fatalf("history changes = %+v", history.changes)
+	}
+	if view := viewText(model); strings.Contains(view, "✓ movie.mkv") || !strings.Contains(view, "Video marked as unwatched") {
+		t.Fatalf("unwatched View() = %q", view)
+	}
+}
+
+func TestModelRestoresWatchedStateAndHandlesSaveFailure(t *testing.T) {
+	t.Parallel()
+
+	mediaURL, err := url.Parse("https://example.com/webdav/movie.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := webdav.Entry{Name: "movie.mp4", URL: mediaURL}
+	identifier, ok := watchedEntryID("server-scope", entry)
+	if !ok {
+		t.Fatal("watchedEntryID() rejected a video")
+	}
+	history := &fakeWatchedHistory{
+		identifiers: []string{identifier},
+		err:         errors.New("disk is full"),
+	}
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, history, "server-scope")
+	model.Update(entriesLoadedMsg{entries: []webdav.Entry{entry}})
+	if !strings.Contains(viewText(model), "> ✓ movie.mp4") {
+		t.Fatal("persisted watched state was not restored")
+	}
+
+	_, command := model.Update(key("w"))
+	model.Update(command())
+	view := viewText(model)
+	if !strings.Contains(view, "> ✓ movie.mp4") || !strings.Contains(view, "Could not update watched history: disk is full") {
+		t.Fatalf("failed save changed watched state: %q", view)
+	}
+}
+
+func TestModelRejectsWatchedStateForNonVideo(t *testing.T) {
+	t.Parallel()
+
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, &fakeWatchedHistory{}, "scope")
+	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{Name: "subtitle.srt"}}})
+	_, command := model.Update(key("w"))
+	if command != nil || !strings.Contains(viewText(model), "Only video files can be marked as watched") {
+		t.Fatalf("non-video watched state = command %v, view %q", command, viewText(model))
+	}
+}
+
+func TestWatchedEntryIDIsPrivateAndScoped(t *testing.T) {
+	t.Parallel()
+
+	privateURL, err := url.Parse("https://alice:secret@example.com/movie.mkv?token=sensitive#fragment")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanURL, err := url.Parse("https://example.com/movie.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateID, ok := watchedEntryID("account-a", webdav.Entry{Name: "movie.mkv", URL: privateURL})
+	if !ok {
+		t.Fatal("watchedEntryID() rejected a video")
+	}
+	cleanID, _ := watchedEntryID("account-a", webdav.Entry{Name: "movie.mkv", URL: cleanURL})
+	otherAccountID, _ := watchedEntryID("account-b", webdav.Entry{Name: "movie.mkv", URL: cleanURL})
+	if privateID != cleanID {
+		t.Fatal("credentials, queries, or fragments changed the watched identifier")
+	}
+	if privateID == otherAccountID {
+		t.Fatal("different account scopes produced the same watched identifier")
+	}
+	if strings.Contains(privateID, "alice") || strings.Contains(privateID, "secret") || len(privateID) != 64 {
+		t.Fatalf("watched identifier is not an opaque SHA-256 value: %q", privateID)
 	}
 }
 
@@ -327,7 +464,7 @@ func TestModelIgnoresStaleResponseAndCancelsPreviousRequest(t *testing.T) {
 		"/":               {{Name: "stale.mkv"}},
 		"/webdav/Movies/": {{Name: "current.mkv"}},
 	}}
-	model := NewModel(context.Background(), reader, player.Unavailable{})
+	model := NewModel(context.Background(), reader, player.Unavailable{}, nil, "")
 	staleCommand := model.startLoad(nil, 0)
 	currentCommand := model.startLoad(directory, 0)
 
@@ -356,7 +493,7 @@ func TestModelAdaptsToSmallTerminal(t *testing.T) {
 	if strings.Contains(view, "a-very-long-file-name.mkv") {
 		t.Fatalf("long name was not truncated: %q", view)
 	}
-	if !strings.Contains(view, "> second…") {
+	if !strings.Contains(view, ">   seco…") {
 		t.Fatalf("selection marker missing: %q", view)
 	}
 	if strings.Contains(view, "SELECTED") || strings.Contains(view, "│") {
@@ -446,7 +583,7 @@ func TestModelTruncatesNamesToUniformMaximumWidth(t *testing.T) {
 	t.Parallel()
 
 	longName := strings.Repeat("a", maximumNameWidth+10) + ".mkv"
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{
 		{Name: longName},
 		{Name: "short.mkv"},
@@ -465,7 +602,7 @@ func TestModelTruncatesNamesToUniformMaximumWidth(t *testing.T) {
 func TestModelDisplaysSizesForFilesOnly(t *testing.T) {
 	t.Parallel()
 
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{
 		{Name: "Movies", IsCollection: true},
 		{Name: "video.mkv", Size: 2048},
@@ -473,14 +610,14 @@ func TestModelDisplaysSizesForFilesOnly(t *testing.T) {
 	lines := strings.Split(viewText(model), "\n")
 	var directoryLine, fileLine string
 	for _, line := range lines {
-		if strings.Contains(line, "> Movies/") {
+		if strings.Contains(line, ">   Movies/") {
 			directoryLine = line
 		}
 		if strings.Contains(line, "  video.mkv") {
 			fileLine = line
 		}
 	}
-	if !strings.Contains(directoryLine, "> Movies/") || strings.Contains(directoryLine, "0 B") {
+	if !strings.Contains(directoryLine, ">   Movies/") || strings.Contains(directoryLine, "0 B") {
 		t.Fatalf("directory line = %q", directoryLine)
 	}
 	if !strings.Contains(fileLine, "2.0 KiB") {
@@ -496,7 +633,7 @@ func TestModelShowsCompleteEntryDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	modified := time.Date(2026, time.July, 21, 14, 30, 0, 0, time.UTC)
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{
 		Name:    "a-very-long-video-name.mkv",
 		URL:     entryURL,
@@ -539,7 +676,7 @@ func TestModelShowsRelevantDirectoryDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{
 		Name:         "Movies",
 		URL:          directoryURL,
@@ -687,7 +824,7 @@ func loadedModel(names ...string) *Model {
 	for index, name := range names {
 		entries[index] = webdav.Entry{Name: name}
 	}
-	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{})
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, nil, "")
 	model.Update(entriesLoadedMsg{entries: entries})
 	return model
 }

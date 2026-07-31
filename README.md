@@ -15,6 +15,7 @@ current MVP can:
 - authenticate once per in-memory session;
 - browse directories with arrow keys or `hjkl`;
 - inspect complete file and directory metadata;
+- mark videos as watched and retain that state between sessions;
 - display responsive built-in keyboard help;
 - open MKV and MP4 videos in IINA after confirmation;
 - stream authenticated media through a temporary loopback-only endpoint.
@@ -129,6 +130,7 @@ the installed version.
 - `Enter` or `l`: open the selected directory or file;
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: inspect complete entry details;
+- `w`: mark or unmark the selected video as watched;
 - `?`: open or close built-in help;
 - `q`: open the quit confirmation;
 - `Ctrl+C`: quit immediately.
@@ -137,11 +139,20 @@ Opening an MKV or MP4 file first displays a confirmation. Confirming creates a
 temporary authenticated stream and opens it in IINA. IINA receives neither the
 WebDAV password nor the remote media URL.
 
+Watched videos display a `✓` marker in the list. This state is stored locally,
+not written to the WebDAV server. arag stores only opaque SHA-256 identifiers
+derived from the account scope and media URL; file names, remote URLs, and
+credentials are not written to watched history.
+
 ## Security
 
 arag keeps WebDAV credentials in memory for the application session. During
 playback, authentication remains inside a temporary HTTP endpoint bound to
 `127.0.0.1` with a random path token. Closing arag stops that endpoint.
+
+Watched history is saved in the operating system's user configuration
+directory with owner-only file permissions. On macOS, the file is
+`~/Library/Application Support/arag/watched.json`.
 
 Never include real credentials, private URLs, authorization headers, or stream
 tokens in issues. Report suspected vulnerabilities according to the

@@ -19,7 +19,7 @@ func TestConnectionModelStartsWithoutNetworkIO(t *testing.T) {
 	model := NewConnectionModel(context.Background(), func(context.Context, ConnectionConfig) (Session, error) {
 		factoryCalls++
 		return Session{}, nil
-	}, ConnectionDefaults{Username: "seiz"})
+	}, ConnectionDefaults{Username: "seiz"}, nil)
 	_ = model.Init()
 
 	view := ansi.Strip(model.View().Content)
@@ -300,7 +300,7 @@ func TestConnectionModelUsesCustomPresetForURLDefault(t *testing.T) {
 	model := NewConnectionModel(context.Background(), nil, ConnectionDefaults{
 		BaseURL:  "https://example.com/webdav",
 		Username: "seiz",
-	})
+	}, nil)
 	if model.connection.preset != customWebDAVPreset || model.connection.focus != connectionURLControl {
 		t.Fatal("a URL default did not select the custom WebDAV preset")
 	}
@@ -319,7 +319,7 @@ func newTestConnectionModel(factory SessionFactory) *Model {
 			return Session{}, errors.New("unexpected connection attempt")
 		}
 	}
-	model := NewConnectionModel(context.Background(), factory, ConnectionDefaults{})
+	model := NewConnectionModel(context.Background(), factory, ConnectionDefaults{}, nil)
 	_ = model.Init()
 	return model
 }

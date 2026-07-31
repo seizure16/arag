@@ -3,6 +3,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -22,6 +24,12 @@ type DirectoryReader interface {
 	ReadDir(context.Context, *url.URL) ([]webdav.Entry, error)
 }
 
+// WatchedHistory persists opaque identifiers for videos marked as watched.
+type WatchedHistory interface {
+	IDs() []string
+	Set(string, bool) error
+}
+
 // Model stores the state of the arag terminal interface.
 type Model struct {
 	ctx                 context.Context
@@ -32,6 +40,11 @@ type Model struct {
 	connectionAttemptID uint64
 	client              DirectoryReader
 	player              player.Player
+	watchedHistory      WatchedHistory
+	watchedScope        string
+	watchedIDs          map[string]struct{}
+	entryWatched        []bool
+	savingWatched       bool
 	sessionFactory      SessionFactory
 	connection          *connectionForm
 	connecting          bool
@@ -76,11 +89,24 @@ type videoOpenFailedMsg struct {
 	err error
 }
 
+type watchedSavedMsg struct {
+	identifier string
+	watched    bool
+	err        error
+}
+
 // NewModel creates a model that loads the configured WebDAV root.
-func NewModel(ctx context.Context, client DirectoryReader, videoPlayer player.Player) *Model {
-	model := newBaseModel(ctx)
+func NewModel(
+	ctx context.Context,
+	client DirectoryReader,
+	videoPlayer player.Player,
+	history WatchedHistory,
+	watchedScope string,
+) *Model {
+	model := newBaseModel(ctx, history)
 	model.client = client
 	model.player = videoPlayer
+	model.watchedScope = watchedScope
 	model.loading = true
 	return model
 }
@@ -91,23 +117,32 @@ func NewConnectionModel(
 	ctx context.Context,
 	factory SessionFactory,
 	defaults ConnectionDefaults,
+	history WatchedHistory,
 ) *Model {
-	model := newBaseModel(ctx)
+	model := newBaseModel(ctx, history)
 	model.sessionFactory = factory
 	model.connection = newConnectionForm(defaults, model.darkBackground)
 	return model
 }
 
-func newBaseModel(ctx context.Context) *Model {
+func newBaseModel(ctx context.Context, history WatchedHistory) *Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	modelContext, cancel := context.WithCancel(ctx)
-	return &Model{
+	model := &Model{
 		ctx:            modelContext,
 		cancel:         cancel,
 		darkBackground: true,
+		watchedHistory: history,
+		watchedIDs:     make(map[string]struct{}),
 	}
+	if history != nil {
+		for _, identifier := range history.IDs() {
+			model.watchedIDs[identifier] = struct{}{}
+		}
+	}
+	return model
 }
 
 // Init detects the terminal theme and starts loading the WebDAV root outside
@@ -136,7 +171,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.connecting = false
 		m.client = msg.session.Client
 		m.player = msg.session.Player
+		m.watchedScope = msg.session.WatchedScope
 		m.entries = sortedEntries(msg.session.Entries)
+		m.refreshEntryWatched()
 		m.selected = 0
 		m.currentDirectory = nil
 		m.history = nil
@@ -166,6 +203,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.entries = sortedEntries(msg.entries)
+		m.refreshEntryWatched()
 		m.selected = clampSelection(msg.selected, len(m.entries))
 		m.loading = false
 		m.err = nil
@@ -185,6 +223,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.opening = false
 		m.notice = playerError(msg.err)
 		m.noticeIsError = true
+	case watchedSavedMsg:
+		m.savingWatched = false
+		if msg.err != nil {
+			m.notice = "Could not update watched history: " + displayText(msg.err.Error())
+			m.noticeIsError = true
+			break
+		}
+		if msg.watched {
+			m.watchedIDs[msg.identifier] = struct{}{}
+			m.notice = "Video marked as watched."
+		} else {
+			delete(m.watchedIDs, msg.identifier)
+			m.notice = "Video marked as unwatched."
+		}
+		m.noticeIsError = false
+		m.refreshEntryWatched()
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -317,6 +371,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !m.loading && m.err == nil && len(m.entries) > 0 {
 			m.showDetails = true
 		}
+	case "w":
+		if !m.loading && m.err == nil && len(m.entries) > 0 && !m.savingWatched {
+			return m, m.toggleSelectedWatched()
+		}
 	case "r":
 		if m.err != nil {
 			return m, m.startLoad(m.currentDirectory, m.targetSelection)
@@ -364,6 +422,63 @@ func (m *Model) openVideo(entry *webdav.Entry) tea.Cmd {
 		}
 		return videoOpenedMsg{}
 	}
+}
+
+func (m *Model) toggleSelectedWatched() tea.Cmd {
+	entry := m.selectedEntry()
+	if entry == nil || entry.IsCollection || !isVideoFile(entry.Name) {
+		m.notice = "Only video files can be marked as watched."
+		m.noticeIsError = true
+		return nil
+	}
+	identifier, ok := watchedEntryID(m.watchedScope, *entry)
+	if !ok {
+		m.notice = "Could not identify this video for watched history."
+		m.noticeIsError = true
+		return nil
+	}
+	if m.watchedHistory == nil {
+		m.notice = "Watched history is unavailable."
+		m.noticeIsError = true
+		return nil
+	}
+	_, currentlyWatched := m.watchedIDs[identifier]
+	nextWatched := !currentlyWatched
+	m.savingWatched = true
+	m.clearNotice()
+	history := m.watchedHistory
+	return func() tea.Msg {
+		return watchedSavedMsg{
+			identifier: identifier,
+			watched:    nextWatched,
+			err:        history.Set(identifier, nextWatched),
+		}
+	}
+}
+
+func (m *Model) refreshEntryWatched() {
+	m.entryWatched = make([]bool, len(m.entries))
+	for index, entry := range m.entries {
+		identifier, ok := watchedEntryID(m.watchedScope, entry)
+		if !ok {
+			continue
+		}
+		_, m.entryWatched[index] = m.watchedIDs[identifier]
+	}
+}
+
+func watchedEntryID(scope string, entry webdav.Entry) (string, bool) {
+	if entry.URL == nil || entry.IsCollection || !isVideoFile(entry.Name) {
+		return "", false
+	}
+	mediaURL := cloneURL(entry.URL)
+	mediaURL.User = nil
+	mediaURL.RawQuery = ""
+	mediaURL.ForceQuery = false
+	mediaURL.Fragment = ""
+	mediaURL.RawFragment = ""
+	digest := sha256.Sum256([]byte(strings.TrimSpace(scope) + "\x00" + mediaURL.String()))
+	return hex.EncodeToString(digest[:]), true
 }
 
 func (m *Model) clearNotice() {

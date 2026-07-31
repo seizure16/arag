@@ -20,6 +20,7 @@ const (
 	maximumNameWidth    = 60
 	minimumNameWidth    = 4
 	fileSizeWidth       = 10
+	watchedMarkerWidth  = 2
 	maximumModalWidth   = 64
 	minimumFramedHeight = 8
 	minimumFramedWidth  = 30
@@ -123,9 +124,13 @@ func (m *Model) renderEntryList(theme viewTheme, width, height int) string {
 	lines := make([]string, 0, height)
 	for index := start; index < end; index++ {
 		entry := m.entries[index]
-		marker := "  "
+		selectionMarker := "  "
 		if index == m.selected {
-			marker = "> "
+			selectionMarker = "> "
+		}
+		watchedMarker := strings.Repeat(" ", watchedMarkerWidth)
+		if index < len(m.entryWatched) && m.entryWatched[index] {
+			watchedMarker = "✓ "
 		}
 		name := displayText(entry.Name)
 		if entry.IsCollection {
@@ -133,7 +138,7 @@ func (m *Model) renderEntryList(theme viewTheme, width, height int) string {
 		}
 		nameWidth := rowNameWidth(width, entry.IsCollection)
 		name = fitLine(ansi.Truncate(name, nameWidth, "…"), nameWidth)
-		row := marker + name
+		row := selectionMarker + watchedMarker + name
 		if !entry.IsCollection {
 			row += " " + fitLineLeft(formatSize(entry.Size), fileSizeWidth)
 		}
@@ -163,6 +168,9 @@ func (m *Model) renderEssentialDetails(theme viewTheme, width, height int) strin
 		fitLine("", width),
 	}
 	lines = appendMetadata(lines, theme, width, "Type", essentialEntryType(*entry))
+	if isVideoFile(entry.Name) {
+		lines = appendMetadata(lines, theme, width, "Watched", watchedLabel(m.selectedIsWatched()))
+	}
 	if !entry.IsCollection {
 		lines = appendMetadata(lines, theme, width, "Size", formatSize(entry.Size))
 	}
@@ -209,6 +217,7 @@ func (m *Model) renderHelpModal(theme viewTheme, width, height int) string {
 		"",
 		theme.section.Render("Information"),
 		helpLine(theme, "i", "Show entry details"),
+		helpLine(theme, "w", "Mark or unmark video as watched"),
 		helpLine(theme, "?", "Close this help"),
 		"",
 		theme.section.Render("Application"),
@@ -250,11 +259,16 @@ func (m *Model) renderDetailsModal(theme viewTheme, width, height int) string {
 	lines := []string{
 		metadataLine(theme, "Name", displayText(entry.Name)),
 		metadataLine(theme, "Type", entryType),
+	}
+	if isVideoFile(entry.Name) {
+		lines = append(lines, metadataLine(theme, "Watched", watchedLabel(m.selectedIsWatched())))
+	}
+	lines = append(lines,
 		metadataLine(theme, "Size", size),
 		metadataLine(theme, "Modified", modified),
 		metadataLine(theme, "ETag", etag),
 		metadataLine(theme, "Path", entryPath),
-	}
+	)
 	return renderModal(theme, width, height, "Details", lines)
 }
 
@@ -324,7 +338,7 @@ func (m *Model) renderFooter(theme viewTheme, width int) string {
 		case width < 64:
 			shortcuts = []string{"↑↓/jk", "move", "enter", "open", "?", "help"}
 		default:
-			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "i", "details", "h/←", "back", "?", "help", "q", "quit"}
+			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "w", "watched", "i", "details", "?", "help", "q", "quit"}
 		}
 	}
 	if width < 32 {
@@ -390,6 +404,17 @@ func (m *Model) selectedEntry() *webdav.Entry {
 	return &m.entries[m.selected]
 }
 
+func (m *Model) selectedIsWatched() bool {
+	return m.selected >= 0 && m.selected < len(m.entryWatched) && m.entryWatched[m.selected]
+}
+
+func watchedLabel(watched bool) string {
+	if watched {
+		return "Yes"
+	}
+	return "No"
+}
+
 func (m *Model) canShowBrowser() bool {
 	return m.connection == nil && !m.loading && m.err == nil && !m.opening && !m.showHelp && m.pendingOpen == nil && !m.showDetails && !m.confirmQuit && len(m.entries) > 0
 }
@@ -405,7 +430,7 @@ func essentialEntryType(entry webdav.Entry) string {
 }
 
 func rowNameWidth(width int, directory bool) int {
-	reserved := 2
+	reserved := 2 + watchedMarkerWidth
 	if !directory {
 		reserved += fileSizeWidth + 1
 	}
