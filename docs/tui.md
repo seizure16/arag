@@ -49,6 +49,7 @@ available to bypass the form.
 - `Enter` or `l`: enter a directory or select a file;
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: show or hide details for the selected entry;
+- `/`: search the current directory;
 - `w`: mark or unmark the selected video as watched;
 - `?`: show or hide the built-in help;
 - `Esc`: close the details dialog;
@@ -62,6 +63,22 @@ The help dialog groups the implemented navigation, information, dialog, retry,
 and exit shortcuts. It closes with `?` or `Esc` and prevents background
 navigation while open. Arrow keys remain available so that the interface is
 accessible to users who do not know Vim.
+
+## Search
+
+Pressing `/` opens a search prompt for the current directory. Text input
+filters the entries already held in model state using a case-insensitive name
+match. The footer displays the query and the number of visible results.
+
+The up/down arrows move through results while editing. `Enter` applies the
+query and returns to normal browser controls, where the selected result can be
+opened. `Esc` clears the query and restores the complete directory listing.
+The letter `q` and the Vim navigation letters are treated as text while the
+search prompt is active.
+
+Search is local to the current directory. It does not recurse into child
+directories and does not trigger an additional WebDAV request. Entering or
+leaving a directory clears the current query.
 
 ## Opening media
 

@@ -12,6 +12,7 @@ Responsibilities:
 - adaptive terminal styling;
 - WebDAV connection form and preset state;
 - navigation;
+- local filtering of the current directory;
 - keyboard shortcuts and responsive built-in help;
 - loading, confirmation, and error states.
 
@@ -138,6 +139,8 @@ standard WebDAV servers.
     when it is replaced or the application exits.
 11. Pressing `w` on a video saves its watched state locally and refreshes the
     visible marker after the write succeeds.
+12. Pressing `/` filters the entries already present in model state. Search
+    never starts a WebDAV request and is cleared when changing directories.
 
 When a command-line URL is provided, configuration creates the same client and
 player before starting Bubble Tea, preserving a non-interactive entry path for

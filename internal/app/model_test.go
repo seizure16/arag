@@ -118,6 +118,116 @@ func TestModelMovesSelectionWithArrowsAndVimKeys(t *testing.T) {
 	}
 }
 
+func TestModelSearchesCurrentDirectoryWithoutNetworkRequest(t *testing.T) {
+	t.Parallel()
+
+	reader := &fakeDirectoryReader{}
+	model := NewModel(context.Background(), reader, player.Unavailable{}, nil, "")
+	model.Update(entriesLoadedMsg{entries: []webdav.Entry{
+		{Name: "Another.mkv"},
+		{Name: "Movie Night.mkv"},
+		{Name: "movie two.mp4"},
+		{Name: "notes.txt"},
+	}})
+
+	model.Update(key("/"))
+	model.Update(key("MoViE"))
+	view := viewText(model)
+	if !model.searching || model.searchQuery != "MoViE" {
+		t.Fatalf("search state = editing %v, query %q", model.searching, model.searchQuery)
+	}
+	if !strings.Contains(view, "Movie Night.mkv") ||
+		!strings.Contains(view, "movie two.mp4") ||
+		strings.Contains(view, "Another.mkv") ||
+		strings.Contains(view, "notes.txt") {
+		t.Fatalf("filtered View() = %q", view)
+	}
+	if !strings.Contains(view, "Search: MoViE█") || !strings.Contains(view, "2/4 editing") {
+		t.Fatalf("search footer = %q", view)
+	}
+	if reader.calls != 0 {
+		t.Fatalf("search performed %d WebDAV requests", reader.calls)
+	}
+
+	model.Update(key("enter"))
+	if model.searching || model.searchQuery != "MoViE" {
+		t.Fatal("Enter did not apply the current search")
+	}
+	if view := viewText(model); !strings.Contains(view, "2/4 active") || !strings.Contains(view, "/ edit") {
+		t.Fatalf("applied search footer = %q", view)
+	}
+	model.Update(key("down"))
+	model.Update(key("enter"))
+	if model.pendingOpen == nil || model.pendingOpen.Name != "movie two.mp4" {
+		t.Fatalf("filtered selection opened %+v", model.pendingOpen)
+	}
+	model.Update(key("esc"))
+	model.Update(key("esc"))
+	if model.searchQuery != "" || len(model.visibleEntries) != 4 {
+		t.Fatalf("cleared search = query %q, visible %v", model.searchQuery, model.visibleEntries)
+	}
+}
+
+func TestModelTreatsQuitKeyAsSearchTextAndShowsNoResults(t *testing.T) {
+	t.Parallel()
+
+	model := loadedModel("movie.mkv")
+	model.Update(key("/"))
+	model.Update(key("q"))
+	if model.confirmQuit || model.searchQuery != "q" {
+		t.Fatalf("q search state = quit %v, query %q", model.confirmQuit, model.searchQuery)
+	}
+	view := viewText(model)
+	if !strings.Contains(view, "No matching entries") || !strings.Contains(view, "0/1 editing") {
+		t.Fatalf("no-results View() = %q", view)
+	}
+	model.Update(key("backspace"))
+	if model.searchQuery != "" || len(model.visibleEntries) != 1 {
+		t.Fatalf("Backspace search state = query %q, visible %v", model.searchQuery, model.visibleEntries)
+	}
+	model.Update(key("esc"))
+	if model.searching {
+		t.Fatal("Escape did not close search editing")
+	}
+}
+
+func TestModelRestoresOriginalSelectionAfterFilteredNavigation(t *testing.T) {
+	t.Parallel()
+
+	moviesURL, err := url.Parse("https://example.com/webdav/Movies/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := &navigationReader{entriesByPath: map[string][]webdav.Entry{
+		"/": {
+			{Name: "Archive", IsCollection: true},
+			{Name: "Movies", URL: moviesURL, IsCollection: true},
+			{Name: "video.mkv"},
+		},
+		"/webdav/Movies/": {{Name: "inside.mkv"}},
+	}}
+	model := NewModel(context.Background(), reader, player.Unavailable{}, nil, "")
+	model.Update(entriesLoadedMsg{entries: reader.entriesByPath["/"]})
+	model.Update(key("/"))
+	model.Update(key("mov"))
+	model.Update(key("enter"))
+
+	_, command := model.Update(key("enter"))
+	if command == nil {
+		t.Fatal("filtered directory did not start loading")
+	}
+	model.Update(command())
+	if model.searchQuery != "" || model.searching {
+		t.Fatal("directory navigation did not clear search")
+	}
+	_, command = model.Update(key("left"))
+	model.Update(command())
+	selected := model.selectedEntry()
+	if model.selected != 1 || selected == nil || selected.Name != "Movies" {
+		t.Fatalf("restored selection = %d, entry %+v", model.selected, selected)
+	}
+}
+
 func TestModelDisplaysAndRetriesError(t *testing.T) {
 	t.Parallel()
 
@@ -533,6 +643,11 @@ func TestModelKeepsRenderedDimensionsStable(t *testing.T) {
 		{name: "compact help", width: 30, height: 12, setup: func(model *Model) {
 			model.showHelp = true
 		}},
+		{name: "search", width: 96, height: 20, setup: func(model *Model) {
+			model.searching = true
+			model.searchQuery = "video"
+			model.refreshVisibleEntries()
+		}},
 	}
 	for _, test := range tests {
 		test := test
@@ -709,6 +824,8 @@ func TestModelShowsAndClosesHelp(t *testing.T) {
 		"Open selected entry",
 		"i",
 		"Show entry details",
+		"/",
+		"Search the current directory",
 		"q",
 		"Open quit confirmation",
 		"Ctrl+C",

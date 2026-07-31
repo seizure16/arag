@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -100,6 +101,9 @@ func (m *Model) renderBody(theme viewTheme, width, height int) string {
 		return renderCenteredState(theme, width, height, "Connection issue", friendlyError(m.err))
 	case len(m.entries) == 0:
 		return renderCenteredState(theme, width, height, "Empty directory", "There are no entries here")
+	case len(m.visibleEntries) == 0:
+		query := ansi.Truncate(displayText(m.searchQuery), max(1, width-12), "…")
+		return renderCenteredState(theme, width, height, "No matching entries", "Search: "+query)
 	case m.opening:
 		return renderCenteredState(theme, width, height, "Opening video…", "Preparing the secure local stream")
 	default:
@@ -120,16 +124,17 @@ func (m *Model) renderBrowser(theme viewTheme, width, height int) string {
 }
 
 func (m *Model) renderEntryList(theme viewTheme, width, height int) string {
-	start, end := visibleRange(m.selected, len(m.entries), height)
+	start, end := visibleRange(m.selected, len(m.visibleEntries), height)
 	lines := make([]string, 0, height)
-	for index := start; index < end; index++ {
-		entry := m.entries[index]
+	for visibleIndex := start; visibleIndex < end; visibleIndex++ {
+		entryIndex := m.visibleEntries[visibleIndex]
+		entry := m.entries[entryIndex]
 		selectionMarker := "  "
-		if index == m.selected {
+		if visibleIndex == m.selected {
 			selectionMarker = "> "
 		}
 		watchedMarker := strings.Repeat(" ", watchedMarkerWidth)
-		if index < len(m.entryWatched) && m.entryWatched[index] {
+		if entryIndex < len(m.entryWatched) && m.entryWatched[entryIndex] {
 			watchedMarker = "✓ "
 		}
 		name := displayText(entry.Name)
@@ -143,7 +148,7 @@ func (m *Model) renderEntryList(theme viewTheme, width, height int) string {
 			row += " " + fitLineLeft(formatSize(entry.Size), fileSizeWidth)
 		}
 		row = fitLine(row, width)
-		if index == m.selected {
+		if visibleIndex == m.selected {
 			lines = append(lines, theme.selected.Width(width).Render(row))
 		} else {
 			lines = append(lines, theme.primary.Render(row))
@@ -218,6 +223,7 @@ func (m *Model) renderHelpModal(theme viewTheme, width, height int) string {
 		theme.section.Render("Information"),
 		helpLine(theme, "i", "Show entry details"),
 		helpLine(theme, "w", "Mark or unmark video as watched"),
+		helpLine(theme, "/", "Search the current directory"),
 		helpLine(theme, "?", "Close this help"),
 		"",
 		theme.section.Render("Application"),
@@ -331,14 +337,16 @@ func (m *Model) renderFooter(theme viewTheme, width int) string {
 		shortcuts = []string{"?", "help", "q", "quit"}
 	case len(m.entries) == 0:
 		shortcuts = []string{"h/←", "back", "?", "help", "q", "quit"}
+	case m.searching || m.searchQuery != "":
+		return m.renderSearchFooter(theme, width)
 	default:
 		switch {
 		case width < 32:
-			shortcuts = []string{"↑↓", "move", "?", "help"}
+			shortcuts = []string{"↑↓", "move", "/", "search"}
 		case width < 64:
-			shortcuts = []string{"↑↓/jk", "move", "enter", "open", "?", "help"}
+			shortcuts = []string{"↑↓/jk", "move", "enter", "open", "/", "search"}
 		default:
-			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "w", "watched", "i", "details", "?", "help", "q", "quit"}
+			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "/", "search", "w", "watched", "?", "help", "q", "quit"}
 		}
 	}
 	if width < 32 {
@@ -370,6 +378,28 @@ func (m *Model) renderFooter(theme viewTheme, width int) string {
 	return fitLine(strings.Join(items, theme.separator.Render("   ")), width)
 }
 
+func (m *Model) renderSearchFooter(theme viewTheme, width int) string {
+	state := "editing"
+	hint := "Enter apply · Esc clear"
+	cursor := "█"
+	if !m.searching {
+		state = "active"
+		hint = "/ edit · Esc clear"
+		cursor = ""
+	}
+	count := fmt.Sprintf("%d/%d", len(m.visibleEntries), len(m.entries))
+	prefix := theme.shortcutKey.Render("/") + " " + theme.label.Render("Search: ")
+	suffixText := count + " " + state
+	if width >= 48 {
+		suffixText += " · " + hint
+	}
+	suffix := theme.muted.Render(suffixText)
+	queryWidth := max(1, width-ansi.StringWidth(prefix)-ansi.StringWidth(suffix)-1)
+	query := ansi.Truncate(displayText(m.searchQuery)+cursor, queryWidth, "…")
+	content := prefix + theme.value.Render(query) + " " + suffix
+	return fitLine(content, width)
+}
+
 func (m *Model) location() string {
 	if m.currentDirectory == nil || m.currentDirectory.Path == "" {
 		return "/"
@@ -398,14 +428,22 @@ func (m *Model) nameWidth() int {
 }
 
 func (m *Model) selectedEntry() *webdav.Entry {
-	if len(m.entries) == 0 || m.selected < 0 || m.selected >= len(m.entries) {
+	if m.selected < 0 || m.selected >= len(m.visibleEntries) {
 		return nil
 	}
-	return &m.entries[m.selected]
+	entryIndex := m.visibleEntries[m.selected]
+	if entryIndex < 0 || entryIndex >= len(m.entries) {
+		return nil
+	}
+	return &m.entries[entryIndex]
 }
 
 func (m *Model) selectedIsWatched() bool {
-	return m.selected >= 0 && m.selected < len(m.entryWatched) && m.entryWatched[m.selected]
+	if m.selected < 0 || m.selected >= len(m.visibleEntries) {
+		return false
+	}
+	entryIndex := m.visibleEntries[m.selected]
+	return entryIndex >= 0 && entryIndex < len(m.entryWatched) && m.entryWatched[entryIndex]
 }
 
 func watchedLabel(watched bool) string {
@@ -416,7 +454,7 @@ func watchedLabel(watched bool) string {
 }
 
 func (m *Model) canShowBrowser() bool {
-	return m.connection == nil && !m.loading && m.err == nil && !m.opening && !m.showHelp && m.pendingOpen == nil && !m.showDetails && !m.confirmQuit && len(m.entries) > 0
+	return m.connection == nil && !m.loading && m.err == nil && !m.opening && !m.showHelp && m.pendingOpen == nil && !m.showDetails && !m.confirmQuit && len(m.visibleEntries) > 0
 }
 
 func essentialEntryType(entry webdav.Entry) string {

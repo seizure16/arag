@@ -27,7 +27,6 @@ that provider. Custom WebDAV configuration remains available at all times.
 
 ## Outside the MVP scope
 
-- search;
 - persistent navigation history;
 - official support for multiple players and platforms;
 - persistent secret storage in operating system credential stores.

@@ -34,7 +34,7 @@
 - [ ] additional WebDAV presets
 - [x] prebuilt binaries for supported platforms
 - [ ] signed and notarized macOS binaries
-- [ ] search within the current directory
+- [x] search within the current directory
 - [x] persistent local watched state for videos
 - [ ] persistent navigation history
 

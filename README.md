@@ -14,6 +14,7 @@ current MVP can:
 - connect through the interactive Seedhost preset or a custom WebDAV URL;
 - authenticate once per in-memory session;
 - browse directories with arrow keys or `hjkl`;
+- search entries in the current directory without additional WebDAV requests;
 - inspect complete file and directory metadata;
 - mark videos as watched and retain that state between sessions;
 - display responsive built-in keyboard help;
@@ -130,6 +131,7 @@ the installed version.
 - `Enter` or `l`: open the selected directory or file;
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: inspect complete entry details;
+- `/`: search the current directory;
 - `w`: mark or unmark the selected video as watched;
 - `?`: open or close built-in help;
 - `q`: open the quit confirmation;
@@ -143,6 +145,11 @@ Watched videos display a `✓` marker in the list. This state is stored locally,
 not written to the WebDAV server. arag stores only opaque SHA-256 identifiers
 derived from the account scope and media URL; file names, remote URLs, and
 credentials are not written to watched history.
+
+Press `/` to search the entries already loaded for the current directory.
+Search is case-insensitive and updates as text is entered. `Enter` applies the
+current query, while `Esc` clears it. Search does not recursively load remote
+directories or make another WebDAV request.
 
 ## Security
 

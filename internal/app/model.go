@@ -51,7 +51,10 @@ type Model struct {
 	currentDirectory    *url.URL
 	history             []navigationFrame
 	entries             []webdav.Entry
+	visibleEntries      []int
 	selected            int
+	searching           bool
+	searchQuery         string
 	targetSelection     int
 	loading             bool
 	showHelp            bool
@@ -174,6 +177,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.watchedScope = msg.session.WatchedScope
 		m.entries = sortedEntries(msg.session.Entries)
 		m.refreshEntryWatched()
+		m.clearSearch()
 		m.selected = 0
 		m.currentDirectory = nil
 		m.history = nil
@@ -204,7 +208,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.entries = sortedEntries(msg.entries)
 		m.refreshEntryWatched()
-		m.selected = clampSelection(msg.selected, len(m.entries))
+		m.refreshVisibleEntries()
+		m.selected = clampSelection(msg.selected, len(m.visibleEntries))
 		m.loading = false
 		m.err = nil
 		m.finishRequest()
@@ -273,6 +278,7 @@ func (m *Model) startLoad(directory *url.URL, selected int) tea.Cmd {
 	m.loading = true
 	m.showHelp = false
 	m.showDetails = false
+	m.clearSearch()
 	m.pendingOpen = nil
 	m.opening = false
 	m.clearNotice()
@@ -315,6 +321,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.searching {
+		return m.handleSearchKey(msg)
+	}
 	if keystroke == "q" {
 		m.confirmQuit = true
 		return m, nil
@@ -349,6 +358,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if keystroke == "esc" && m.searchQuery != "" {
+		m.clearSearch()
+		return m, nil
+	}
 
 	switch keystroke {
 	case "up", "k":
@@ -357,23 +370,28 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.clearNotice()
 		}
 	case "down", "j":
-		if !m.loading && m.err == nil && m.selected < len(m.entries)-1 {
+		if !m.loading && m.err == nil && m.selected < len(m.visibleEntries)-1 {
 			m.selected++
 			m.clearNotice()
 		}
 	case "enter", "l":
-		if !m.loading && m.err == nil && len(m.entries) > 0 {
+		if !m.loading && m.err == nil && len(m.visibleEntries) > 0 {
 			return m, m.activateSelected()
 		}
 	case "left", "h", "backspace":
 		return m.goBack()
 	case "i":
-		if !m.loading && m.err == nil && len(m.entries) > 0 {
+		if !m.loading && m.err == nil && len(m.visibleEntries) > 0 {
 			m.showDetails = true
 		}
 	case "w":
-		if !m.loading && m.err == nil && len(m.entries) > 0 && !m.savingWatched {
+		if !m.loading && m.err == nil && len(m.visibleEntries) > 0 && !m.savingWatched {
 			return m, m.toggleSelectedWatched()
+		}
+	case "/":
+		if !m.loading && m.err == nil && len(m.entries) > 0 {
+			m.searching = true
+			m.clearNotice()
 		}
 	case "r":
 		if m.err != nil {
@@ -384,10 +402,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) activateSelected() tea.Cmd {
-	entry := m.entries[m.selected]
+	entry := m.selectedEntry()
+	if entry == nil {
+		return nil
+	}
 	if !entry.IsCollection {
 		if isVideoFile(entry.Name) {
-			m.pendingOpen = cloneEntry(&entry)
+			m.pendingOpen = cloneEntry(entry)
 			m.clearNotice()
 		} else {
 			m.notice = "Unsupported file type. Only MKV and MP4 videos can be opened."
@@ -398,9 +419,10 @@ func (m *Model) activateSelected() tea.Cmd {
 	if entry.URL == nil {
 		return nil
 	}
+	selectedEntryIndex := m.visibleEntries[m.selected]
 	m.history = append(m.history, navigationFrame{
 		directory: cloneURL(m.currentDirectory),
-		selected:  m.selected,
+		selected:  selectedEntryIndex,
 	})
 	m.currentDirectory = cloneURL(entry.URL)
 	return m.startLoad(m.currentDirectory, 0)
@@ -465,6 +487,69 @@ func (m *Model) refreshEntryWatched() {
 		}
 		_, m.entryWatched[index] = m.watchedIDs[identifier]
 	}
+}
+
+func (m *Model) handleSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.Keystroke() {
+	case "esc":
+		m.clearSearch()
+	case "enter":
+		m.searching = false
+	case "up":
+		if m.selected > 0 {
+			m.selected--
+		}
+	case "down":
+		if m.selected < len(m.visibleEntries)-1 {
+			m.selected++
+		}
+	case "backspace":
+		m.searchQuery = removeLastRune(m.searchQuery)
+		m.refreshVisibleEntries()
+		m.selected = 0
+	default:
+		text := printableSearchText(msg.Key().Text)
+		if text != "" {
+			m.searchQuery += text
+			m.refreshVisibleEntries()
+			m.selected = 0
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) clearSearch() {
+	m.searching = false
+	m.searchQuery = ""
+	m.refreshVisibleEntries()
+	m.selected = clampSelection(m.selected, len(m.visibleEntries))
+}
+
+func (m *Model) refreshVisibleEntries() {
+	m.visibleEntries = m.visibleEntries[:0]
+	query := strings.ToLower(m.searchQuery)
+	for index, entry := range m.entries {
+		if query == "" || strings.Contains(strings.ToLower(entry.Name), query) {
+			m.visibleEntries = append(m.visibleEntries, index)
+		}
+	}
+}
+
+func printableSearchText(value string) string {
+	return strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) {
+			return -1
+		}
+		return character
+	}, value)
+}
+
+func removeLastRune(value string) string {
+	characters := []rune(value)
+	if len(characters) == 0 {
+		return ""
+	}
+	return string(characters[:len(characters)-1])
 }
 
 func watchedEntryID(scope string, entry webdav.Entry) (string, bool) {
