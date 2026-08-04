@@ -42,6 +42,7 @@ func TestRunBuildsClientAndStartsInterface(t *testing.T) {
 	interfaceStarted := false
 	var playerUsername string
 	var playerPassword string
+	var playerKind player.Kind
 	videoPlayer := player.Unavailable{}
 
 	err := run(
@@ -60,9 +61,10 @@ func TestRunBuildsClientAndStartsInterface(t *testing.T) {
 			receivedConfig = config
 			return fakeReader{}, nil
 		},
-		func(username, password string) player.Player {
+		func(username, password string, kind player.Kind) player.Player {
 			playerUsername = username
 			playerPassword = password
+			playerKind = kind
 			return videoPlayer
 		},
 		func(_ context.Context, model *app.Model, _ uintptr, _ io.Writer) error {
@@ -90,6 +92,9 @@ func TestRunBuildsClientAndStartsInterface(t *testing.T) {
 	}
 	if playerUsername != "seiz" || playerPassword != "secret" {
 		t.Error("player factory did not receive the WebDAV credentials")
+	}
+	if playerKind != player.KindAuto {
+		t.Fatalf("player kind = %q, want auto", playerKind)
 	}
 	if !strings.Contains(stderr.String(), "WebDAV password") {
 		t.Errorf("stderr = %q", stderr.String())
@@ -158,7 +163,7 @@ func TestRunPrintsVersionWithoutStartingApplication(t *testing.T) {
 			t.Fatal("version must not create a WebDAV client")
 			return nil, nil
 		},
-		func(string, string) player.Player {
+		func(string, string, player.Kind) player.Player {
 			t.Fatal("version must not create a player")
 			return nil
 		},
@@ -175,6 +180,36 @@ func TestRunPrintsVersionWithoutStartingApplication(t *testing.T) {
 	}
 }
 
+func TestRunRejectsUnknownPlayerBeforeReadingCredentials(t *testing.T) {
+	t.Parallel()
+
+	err := run(
+		context.Background(),
+		[]string{"-url", "https://example.com/webdav", "-player", "vlc"},
+		0,
+		&bytes.Buffer{},
+		&bytes.Buffer{},
+		func(string) string {
+			t.Fatal("invalid player must not read the environment")
+			return ""
+		},
+		func(uintptr) ([]byte, error) {
+			t.Fatal("invalid player must not read a password")
+			return nil, nil
+		},
+		nil,
+		func(webdav.Config) (directoryReader, error) {
+			t.Fatal("invalid player must not create a WebDAV client")
+			return nil, nil
+		},
+		successfulPlayerFactory,
+		successfulInterface,
+	)
+	if !errors.Is(err, player.ErrUnknownPlayer) || !strings.Contains(err.Error(), "available: auto, iina") {
+		t.Fatalf("run() error = %v, want available player guidance", err)
+	}
+}
+
 func TestSessionFactoryAuthenticatesAndLoadsRoot(t *testing.T) {
 	t.Parallel()
 
@@ -182,15 +217,18 @@ func TestSessionFactoryAuthenticatesAndLoadsRoot(t *testing.T) {
 	var receivedConfig webdav.Config
 	var playerUsername string
 	var playerPassword string
+	var playerKind player.Kind
 	factory := newSessionFactory(
 		5*time.Second,
+		player.KindIINA,
 		func(config webdav.Config) (directoryReader, error) {
 			receivedConfig = config
 			return reader, nil
 		},
-		func(username, password string) player.Player {
+		func(username, password string, kind player.Kind) player.Player {
 			playerUsername = username
 			playerPassword = password
+			playerKind = kind
 			return player.Unavailable{}
 		},
 	)
@@ -213,6 +251,9 @@ func TestSessionFactoryAuthenticatesAndLoadsRoot(t *testing.T) {
 	}
 	if playerUsername != "seiz" || playerPassword != "secret" {
 		t.Error("player factory did not receive the WebDAV credentials")
+	}
+	if playerKind != player.KindIINA {
+		t.Fatalf("player kind = %q, want iina", playerKind)
 	}
 	if session.Client != reader || len(session.Entries) != 1 || session.Entries[0].Name != "Movies" {
 		t.Fatal("session does not contain the authenticated root data")
@@ -247,7 +288,7 @@ func TestRunStartsConnectionScreenWithoutURL(t *testing.T) {
 			t.Fatal("client factory must not be called before form submission")
 			return nil, nil
 		},
-		func(string, string) player.Player {
+		func(string, string, player.Kind) player.Player {
 			t.Fatal("player factory must not be called before form submission")
 			return nil
 		},
@@ -286,7 +327,7 @@ func TestRunPropagatesInterfaceError(t *testing.T) {
 	}
 }
 
-func successfulPlayerFactory(string, string) player.Player {
+func successfulPlayerFactory(string, string, player.Kind) player.Player {
 	return player.Unavailable{}
 }
 

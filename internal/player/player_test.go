@@ -18,3 +18,13 @@ func TestUnavailablePlayer(t *testing.T) {
 		t.Fatalf("Open() error = %v, want ErrUnavailable", err)
 	}
 }
+
+func TestUnavailablePlayerPreservesResolutionCause(t *testing.T) {
+	t.Parallel()
+
+	player := Unavailable{Cause: ErrUnsupportedPlatform}
+	err := player.Open(context.Background(), nil)
+	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrUnsupportedPlatform) {
+		t.Fatalf("Open() error = %v, want unavailable and unsupported platform", err)
+	}
+}

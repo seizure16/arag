@@ -411,7 +411,25 @@ func TestModelDisplaysUnavailablePlayer(t *testing.T) {
 	model.Update(key("enter"))
 	_, command := model.Update(key("enter"))
 	model.Update(command())
-	if !strings.Contains(viewText(model), "! Player integration is not available yet") {
+	if !strings.Contains(viewText(model), "! No compatible video player is available") {
+		t.Fatalf("View() = %q", model.View().Content)
+	}
+}
+
+func TestModelDisplaysUnsupportedPlayerPlatform(t *testing.T) {
+	t.Parallel()
+
+	mediaURL, err := url.Parse("http://127.0.0.1/video.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	videoPlayer := &fakeVideoPlayer{err: fmt.Errorf("%w: IINA requires macOS", player.ErrUnsupportedPlatform)}
+	model := NewModel(context.Background(), &fakeDirectoryReader{}, videoPlayer, nil, "")
+	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{Name: "video.mp4", URL: mediaURL}}})
+	model.Update(key("enter"))
+	_, command := model.Update(key("enter"))
+	model.Update(command())
+	if !strings.Contains(viewText(model), "! The selected video player is not supported on this platform") {
 		t.Fatalf("View() = %q", model.View().Content)
 	}
 }

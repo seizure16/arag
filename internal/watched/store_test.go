@@ -3,6 +3,7 @@ package watched
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,9 @@ func TestStorePersistsWatchedIdentifiers(t *testing.T) {
 
 func TestStoreProtectsHistoryFile(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows protects the user configuration directory with ACLs instead of Unix mode bits")
+	}
 
 	path := filepath.Join(t.TempDir(), "watched.json")
 	store, err := Open(path)

@@ -33,7 +33,7 @@ type directoryReader interface {
 
 type clientFactory func(webdav.Config) (directoryReader, error)
 
-type playerFactory func(string, string) player.Player
+type playerFactory func(string, string, player.Kind) player.Player
 
 type passwordReader func(uintptr) ([]byte, error)
 
@@ -59,12 +59,16 @@ func main() {
 		func(config webdav.Config) (directoryReader, error) {
 			return webdav.NewClient(config)
 		},
-		func(username, password string) player.Player {
+		func(username, password string, kind player.Kind) player.Player {
+			launcher, resolveErr := player.Resolve(kind)
+			if resolveErr != nil {
+				return player.Unavailable{Cause: resolveErr}
+			}
 			proxy := streaming.NewProxy(streaming.Config{
 				Username: username,
 				Password: password,
 			})
-			return player.NewStreaming(proxy, player.NewIINA())
+			return player.NewStreaming(proxy, launcher)
 		},
 		runInterface,
 	)
@@ -95,10 +99,11 @@ func run(
 
 	baseURL := flags.String("url", "", "WebDAV root URL (skips the interactive connection screen)")
 	username := flags.String("user", "", "WebDAV username")
+	playerName := flags.String("player", "auto", "video player: auto or iina")
 	timeout := flags.Duration("timeout", 30*time.Second, "maximum duration of a WebDAV request")
 	showVersion := flags.Bool("version", false, "print version and exit")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: arag [-url URL] [-user USERNAME] [-timeout DURATION] [-version]")
+		fmt.Fprintln(stderr, "Usage: arag [-url URL] [-user USERNAME] [-player PLAYER] [-timeout DURATION] [-version]")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Launches an interactive WebDAV connection screen when no URL is provided.")
 		fmt.Fprintln(stderr, "With -url, the password is entered without echo and is not stored.")
@@ -116,6 +121,10 @@ func run(
 		fmt.Fprintf(stdout, "arag %s\n", applicationVersion())
 		return nil
 	}
+	selectedPlayer, err := player.ParseKind(*playerName)
+	if err != nil {
+		return fmt.Errorf("configure video player: %w", err)
+	}
 	var watchHistory app.WatchedHistory
 	if newWatchedHistory != nil {
 		var historyErr error
@@ -127,7 +136,7 @@ func run(
 	if strings.TrimSpace(*baseURL) == "" {
 		model := app.NewConnectionModel(
 			ctx,
-			newSessionFactory(*timeout, newClient, newPlayer),
+			newSessionFactory(*timeout, selectedPlayer, newClient, newPlayer),
 			app.ConnectionDefaults{Username: *username},
 			watchHistory,
 		)
@@ -151,7 +160,7 @@ func run(
 	if err != nil {
 		return fmt.Errorf("invalid WebDAV configuration: %w", err)
 	}
-	videoPlayer := newPlayer(*username, password)
+	videoPlayer := newPlayer(*username, password, selectedPlayer)
 	if videoPlayer == nil {
 		return errors.New("configure video player: player is unavailable")
 	}
@@ -193,6 +202,7 @@ func runInterface(
 
 func newSessionFactory(
 	requestTimeout time.Duration,
+	selectedPlayer player.Kind,
 	newClient clientFactory,
 	newPlayer playerFactory,
 ) app.SessionFactory {
@@ -210,7 +220,7 @@ func newSessionFactory(
 		if err != nil {
 			return app.Session{}, err
 		}
-		videoPlayer := newPlayer(config.Username, config.Password)
+		videoPlayer := newPlayer(config.Username, config.Password, selectedPlayer)
 		if videoPlayer == nil {
 			return app.Session{}, errors.New("configure video player: player is unavailable")
 		}

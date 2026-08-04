@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"os/exec"
 	"runtime"
 )
 
@@ -19,24 +18,19 @@ var (
 	// ErrInvalidMediaURL indicates that a player received an unsafe or
 	// unsupported media URL.
 	ErrInvalidMediaURL = errors.New("invalid media URL")
-	// ErrUnsupportedPlatform indicates that IINA cannot run on this operating
-	// system.
-	ErrUnsupportedPlatform = errors.New("IINA is unsupported on this platform")
 )
-
-type commandRunner func(context.Context, string, ...string) error
 
 // IINA opens loopback media URLs in the IINA macOS application.
 type IINA struct {
 	platform string
-	run      commandRunner
+	commands commandExecutor
 }
 
 // NewIINA creates an IINA launcher for the current platform.
 func NewIINA() *IINA {
 	return &IINA{
 		platform: runtime.GOOS,
-		run:      runCommand,
+		commands: newOSCommandExecutor(),
 	}
 }
 
@@ -46,15 +40,15 @@ func (i *IINA) Open(ctx context.Context, mediaURL *url.URL) error {
 		return err
 	}
 	if i.platform != "darwin" {
-		return ErrUnsupportedPlatform
+		return fmt.Errorf("%w: IINA requires macOS", ErrUnsupportedPlatform)
 	}
 	if ctx == nil {
 		return errors.New("launch IINA: context is required")
 	}
-	if i.run == nil {
+	if i.commands == nil {
 		return errors.New("launch IINA: command runner is unavailable")
 	}
-	if err := i.run(
+	if err := i.commands.Run(
 		ctx,
 		macOSOpenPath,
 		"-a",
@@ -91,10 +85,6 @@ func validateLoopbackMediaURL(mediaURL *url.URL) error {
 		return fmt.Errorf("%w: query and fragment are not allowed", ErrInvalidMediaURL)
 	}
 	return nil
-}
-
-func runCommand(ctx context.Context, name string, args ...string) error {
-	return exec.CommandContext(ctx, name, args...).Run()
 }
 
 var _ Player = (*IINA)(nil)

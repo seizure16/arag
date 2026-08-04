@@ -1,6 +1,6 @@
 # Architecture
 
-The project is divided into five main responsibilities.
+The project is divided into distinct responsibilities.
 
 ## UI
 
@@ -54,13 +54,25 @@ Responsibilities:
 
 The player does not know about Bubble Tea.
 
-IINA is the first MVP implementation. The package contract must not depend on
-IINA, allowing VLC or another player to be added later.
+Player kinds are parsed independently from their platform implementation.
+`auto` resolves to the preferred compatible launcher for the current operating
+system; it currently selects IINA on macOS. Explicit selection and automatic
+resolution use the same registry path. Resolution occurs during session
+creation and never in `View()`.
+
+IINA is the first MVP implementation. The package contract and resolver do not
+depend on IINA, allowing VLC or another player to be added without changing the
+UI-to-player boundary.
 
 The IINA launcher accepts only tokenized HTTP URLs using an IP loopback
 address and an explicit port. It invokes `/usr/bin/open` directly with
 separate arguments and never through a shell. Remote URLs, credentials,
 queries, and fragments are rejected before process execution.
+
+The command executor supports two launch modes: waiting for a short-lived
+system helper such as macOS `open`, or starting and asynchronously reaping a
+long-running player process. IINA keeps the helper mode. VLC can use the
+non-blocking mode when launched directly on Windows.
 
 The IINA launcher is composed with the streaming proxy by the `Streaming`
 player. Authentication remains inside the proxy and is never included in the
@@ -125,8 +137,8 @@ standard WebDAV servers.
 2. The Seedhost preset derives its read-only URL from the username in
    `Update()`. Custom WebDAV keeps an editable URL.
 3. Submitting the form runs a session factory in a Bubble Tea command.
-4. The factory validates configuration, creates the client, and loads the root
-   with `PROPFIND`.
+4. The factory validates configuration, resolves the selected player, creates
+   the client, and loads the root with `PROPFIND`.
 5. A successful result replaces the connection form with the file browser.
 6. Subsequent navigation commands request only the current directory.
 7. `Update()` incorporates command results and `View()` renders state without

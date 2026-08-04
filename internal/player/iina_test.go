@@ -9,6 +9,25 @@ import (
 	"testing"
 )
 
+type fakeCommandExecutor struct {
+	run   func(context.Context, string, ...string) error
+	start func(context.Context, string, ...string) error
+}
+
+func (executor fakeCommandExecutor) Run(ctx context.Context, name string, args ...string) error {
+	if executor.run == nil {
+		return nil
+	}
+	return executor.run(ctx, name, args...)
+}
+
+func (executor fakeCommandExecutor) Start(ctx context.Context, name string, args ...string) error {
+	if executor.start == nil {
+		return nil
+	}
+	return executor.start(ctx, name, args...)
+}
+
 func TestIINAOpensValidatedLoopbackURL(t *testing.T) {
 	t.Parallel()
 
@@ -19,12 +38,12 @@ func TestIINAOpensValidatedLoopbackURL(t *testing.T) {
 	var receivedContext context.Context
 	launcher := &IINA{
 		platform: "darwin",
-		run: func(gotContext context.Context, name string, args ...string) error {
+		commands: fakeCommandExecutor{run: func(gotContext context.Context, name string, args ...string) error {
 			receivedContext = gotContext
 			commandName = name
 			commandArgs = append([]string(nil), args...)
 			return nil
-		},
+		}},
 	}
 
 	if err := launcher.Open(ctx, mediaURL); err != nil {
@@ -66,10 +85,10 @@ func TestIINARejectsUnsafeMediaURLs(t *testing.T) {
 			called := false
 			launcher := &IINA{
 				platform: "darwin",
-				run: func(context.Context, string, ...string) error {
+				commands: fakeCommandExecutor{run: func(context.Context, string, ...string) error {
 					called = true
 					return nil
-				},
+				}},
 			}
 			err := launcher.Open(context.Background(), test.mediaURL)
 			if !errors.Is(err, ErrInvalidMediaURL) {
@@ -88,10 +107,10 @@ func TestIINARejectsUnsupportedPlatform(t *testing.T) {
 	called := false
 	launcher := &IINA{
 		platform: "linux",
-		run: func(context.Context, string, ...string) error {
+		commands: fakeCommandExecutor{run: func(context.Context, string, ...string) error {
 			called = true
 			return nil
-		},
+		}},
 	}
 	err := launcher.Open(context.Background(), mustURL(t, "http://127.0.0.1:49152/token"))
 	if !errors.Is(err, ErrUnsupportedPlatform) {
@@ -108,9 +127,9 @@ func TestIINAPropagatesLaunchFailureWithoutURL(t *testing.T) {
 	want := errors.New("application not found")
 	launcher := &IINA{
 		platform: "darwin",
-		run: func(context.Context, string, ...string) error {
+		commands: fakeCommandExecutor{run: func(context.Context, string, ...string) error {
 			return want
-		},
+		}},
 	}
 	mediaURL := mustURL(t, "http://127.0.0.1:49152/sensitive-token")
 	err := launcher.Open(context.Background(), mediaURL)

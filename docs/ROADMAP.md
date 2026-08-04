@@ -28,6 +28,7 @@
 
 # V1
 
+- [x] platform-aware player registry and automatic selection
 - [ ] external player selection
 - [ ] VLC support
 - [ ] optional storage in the operating system's secure credential store

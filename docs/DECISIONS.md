@@ -156,3 +156,27 @@ The history file contains only opaque SHA-256 identifiers derived from the
 connection scope and normalized media URL. It does not contain credentials,
 remote URLs, or file names. Writes are atomic and use owner-only permissions.
 Renaming or moving a remote file may cause it to be treated as a new video.
+
+---
+
+# ADR 010: Platform-aware player resolution
+
+## Context
+
+IINA uses the short-lived macOS `open` helper, while VLC may run as a direct,
+long-lived process on macOS or Windows. Hard-coding either invocation in the
+session factory would mix player selection, platform behavior, and WebDAV
+credentials.
+
+## Decision
+
+Represent player selection with validated player kinds and resolve them during
+session creation. `auto` chooses the preferred compatible launcher for the
+current platform and currently resolves to IINA on macOS. Unsupported and
+unknown selections use distinct errors.
+
+Keep process execution behind an internal executor with synchronous helper and
+non-blocking process modes. Every launcher passes arguments directly without a
+shell, validates the loopback URL before execution, and must not include stream
+tokens in returned errors. The player contract and authenticated streaming
+proxy remain unchanged.

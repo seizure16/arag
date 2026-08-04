@@ -695,8 +695,11 @@ func friendlyError(err error) string {
 }
 
 func playerError(err error) string {
-	if errors.Is(err, player.ErrUnavailable) {
-		return "Player integration is not available yet."
+	switch {
+	case errors.Is(err, player.ErrUnsupportedPlatform):
+		return "The selected video player is not supported on this platform."
+	case errors.Is(err, player.ErrUnavailable):
+		return "No compatible video player is available."
 	}
 	return "Could not open video: " + displayText(err.Error())
 }

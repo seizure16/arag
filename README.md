@@ -114,6 +114,7 @@ Advanced users and automated environments can bypass the connection screen:
 arag \
   -url "https://example.com/webdav" \
   -user "USERNAME" \
+  -player auto \
   -timeout 30s
 ```
 
@@ -121,6 +122,11 @@ Direct mode requests the password without displaying it. `ARAG_PASSWORD` can
 provide the password in automated environments, but environment variables are
 less secure than interactive input and must not be stored in shell history or
 committed files.
+
+`--player` accepts `auto` or `iina`. The default `auto` mode currently selects
+IINA on macOS. Player resolution happens when the WebDAV session is created,
+never while rendering the interface. VLC will be added through the same
+selection mechanism.
 
 Run `arag -h` to display all command-line options or `arag --version` to print
 the installed version.
