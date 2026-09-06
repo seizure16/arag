@@ -531,7 +531,7 @@ func TestModelRejectsWatchedStateForNonVideo(t *testing.T) {
 	model := NewModel(context.Background(), &fakeDirectoryReader{}, player.Unavailable{}, &fakeWatchedHistory{}, "scope")
 	model.Update(entriesLoadedMsg{entries: []webdav.Entry{{Name: "subtitle.srt"}}})
 	_, command := model.Update(key("w"))
-	if command != nil || !strings.Contains(viewText(model), "Only video files can be marked as watched") {
+	if command != nil || !strings.Contains(viewText(model), "Only directories and video files can be tracked") {
 		t.Fatalf("non-video watched state = command %v, view %q", command, viewText(model))
 	}
 }

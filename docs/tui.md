@@ -50,7 +50,7 @@ available to bypass the form.
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: show or hide details for the selected entry;
 - `/`: search the current directory;
-- `w`: mark or unmark the selected video as watched;
+- `w`: mark or unmark the selected video or directory as watched;
 - `?`: show or hide the built-in help;
 - `Esc`: close the details dialog;
 - `q`: open the quit confirmation;
@@ -126,14 +126,17 @@ directory sizes because that would require recursively loading the remote
 tree.
 
 File rows also display their size, aligned to the right of the uniform name
-column. Watched videos display a `✓` marker before their name. The selected row
-uses a full-width accent background and retains the `>` marker, so neither
-selection nor watched state depends on color alone.
+column. Watched videos and completed directories display a `✓` marker before
+their name. A directory's details panel labels this state as `Completed`.
+Directory state is explicit and does not propagate to its parent or children.
+The selected row uses a full-width accent background and retains the `>`
+marker, so neither selection nor watched state depends on color alone.
 
 The watched state is local to arag and does not modify the WebDAV server.
 Pressing `w` persists the new state in a Bubble Tea command and reports success
-or failure in the notification line. Directories and unsupported files cannot
-be marked as watched.
+or failure in the notification line. Directories and supported video files can
+be marked; other files cannot. The feature never triggers recursive WebDAV
+requests.
 
 Below 80 columns, the metadata panel is hidden automatically and the file list
 uses the complete width. Complete metadata remains available with `i`.

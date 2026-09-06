@@ -148,14 +148,16 @@ server, while sidecar files would clutter remote directories.
 
 ## Decision
 
-Store watched-video state locally in the operating system's user configuration
-directory. The TUI toggles the selected supported video with `w` and displays a
-textual `✓` marker in addition to any styling.
+Store watched state locally in the operating system's user configuration
+directory. The TUI toggles a selected supported video or directory with `w` and
+displays a textual `✓` marker in addition to any styling. Directory state is
+explicit and does not propagate to parents or children.
 
 The history file contains only opaque SHA-256 identifiers derived from the
-connection scope and normalized media URL. It does not contain credentials,
-remote URLs, or file names. Writes are atomic and use owner-only permissions.
-Renaming or moving a remote file may cause it to be treated as a new video.
+connection scope, entry type, and normalized entry URL. It does not contain
+credentials, remote URLs, paths, or file names. Writes are atomic and use
+owner-only permissions. Renaming or moving a remote entry may cause it to be
+treated as a new entry.
 
 ---
 

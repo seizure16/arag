@@ -175,6 +175,8 @@ func (m *Model) renderEssentialDetails(theme viewTheme, width, height int) strin
 	lines = appendMetadata(lines, theme, width, "Type", essentialEntryType(*entry))
 	if isVideoFile(entry.Name) {
 		lines = appendMetadata(lines, theme, width, "Watched", watchedLabel(m.selectedIsWatched()))
+	} else if entry.IsCollection {
+		lines = appendMetadata(lines, theme, width, "Completed", watchedLabel(m.selectedIsWatched()))
 	}
 	if !entry.IsCollection {
 		lines = appendMetadata(lines, theme, width, "Size", formatSize(entry.Size))
@@ -222,7 +224,7 @@ func (m *Model) renderHelpModal(theme viewTheme, width, height int) string {
 		"",
 		theme.section.Render("Information"),
 		helpLine(theme, "i", "Show entry details"),
-		helpLine(theme, "w", "Mark or unmark video as watched"),
+		helpLine(theme, "w", "Toggle watched or completed state"),
 		helpLine(theme, "/", "Search the current directory"),
 		helpLine(theme, "?", "Close this help"),
 		"",
@@ -268,6 +270,8 @@ func (m *Model) renderDetailsModal(theme viewTheme, width, height int) string {
 	}
 	if isVideoFile(entry.Name) {
 		lines = append(lines, metadataLine(theme, "Watched", watchedLabel(m.selectedIsWatched())))
+	} else if entry.IsCollection {
+		lines = append(lines, metadataLine(theme, "Completed", watchedLabel(m.selectedIsWatched())))
 	}
 	lines = append(lines,
 		metadataLine(theme, "Size", size),
@@ -346,7 +350,7 @@ func (m *Model) renderFooter(theme viewTheme, width int) string {
 		case width < 64:
 			shortcuts = []string{"↑↓/jk", "move", "enter", "open", "/", "search"}
 		default:
-			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "/", "search", "w", "watched", "?", "help", "q", "quit"}
+			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "/", "search", "w", "status", "?", "help", "q", "quit"}
 		}
 	}
 	if width < 32 {

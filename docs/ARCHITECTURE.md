@@ -117,14 +117,17 @@ to it in plain text.
 
 Responsibilities:
 
-- retain manually marked videos between application sessions;
+- retain manually marked videos and directories between application sessions;
 - persist changes atomically in the user configuration directory;
 - keep file permissions restricted to the current user;
 - store only opaque identifiers rather than server URLs or file names.
 
-The identifier is a SHA-256 digest derived from the connection scope and the
-normalized media URL. Credentials, URL queries, and fragments are excluded.
-The UI keeps the loaded identifiers in model state, while a Bubble Tea command
+Each watched video or directory has an independent SHA-256 identifier derived
+from the connection scope, entry type, and normalized entry URL. Directory
+state never propagates to parents or children. Credentials, URL queries,
+fragments, file names, and paths remain absent from the stored data. Existing
+video identifiers retain their original format and remain compatible. The UI
+keeps the loaded identifiers in model state, while a Bubble Tea command
 performs each disk write. `View()` only renders the resulting watched flags.
 
 Watched state remains local and never requires `PROPPATCH` or another mutation
@@ -149,8 +152,8 @@ standard WebDAV servers.
    credentials.
 10. The temporary endpoint remains available while arag is running and closes
     when it is replaced or the application exits.
-11. Pressing `w` on a video saves its watched state locally and refreshes the
-    visible marker after the write succeeds.
+11. Pressing `w` on a video or directory saves its watched state locally and
+    refreshes the visible marker after the write succeeds.
 12. Pressing `/` filters the entries already present in model state. Search
     never starts a WebDAV request and is cleared when changing directories.
 

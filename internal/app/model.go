@@ -3,8 +3,6 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -24,7 +22,7 @@ type DirectoryReader interface {
 	ReadDir(context.Context, *url.URL) ([]webdav.Entry, error)
 }
 
-// WatchedHistory persists opaque identifiers for videos marked as watched.
+// WatchedHistory persists opaque identifiers for entries marked as watched.
 type WatchedHistory interface {
 	IDs() []string
 	Set(string, bool) error
@@ -94,6 +92,7 @@ type videoOpenFailedMsg struct {
 
 type watchedSavedMsg struct {
 	identifier string
+	directory  bool
 	watched    bool
 	err        error
 }
@@ -237,9 +236,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.watched {
 			m.watchedIDs[msg.identifier] = struct{}{}
-			m.notice = "Video marked as watched."
 		} else {
 			delete(m.watchedIDs, msg.identifier)
+		}
+		if msg.directory {
+			if msg.watched {
+				m.notice = "Directory marked as completed."
+			} else {
+				m.notice = "Directory marked as incomplete."
+			}
+		} else if msg.watched {
+			m.notice = "Video marked as watched."
+		} else {
 			m.notice = "Video marked as unwatched."
 		}
 		m.noticeIsError = false
@@ -448,14 +456,14 @@ func (m *Model) openVideo(entry *webdav.Entry) tea.Cmd {
 
 func (m *Model) toggleSelectedWatched() tea.Cmd {
 	entry := m.selectedEntry()
-	if entry == nil || entry.IsCollection || !isVideoFile(entry.Name) {
-		m.notice = "Only video files can be marked as watched."
+	if entry == nil || (!entry.IsCollection && !isVideoFile(entry.Name)) {
+		m.notice = "Only directories and video files can be tracked."
 		m.noticeIsError = true
 		return nil
 	}
 	identifier, ok := watchedEntryID(m.watchedScope, *entry)
 	if !ok {
-		m.notice = "Could not identify this video for watched history."
+		m.notice = "Could not identify this entry for watched history."
 		m.noticeIsError = true
 		return nil
 	}
@@ -472,6 +480,7 @@ func (m *Model) toggleSelectedWatched() tea.Cmd {
 	return func() tea.Msg {
 		return watchedSavedMsg{
 			identifier: identifier,
+			directory:  entry.IsCollection,
 			watched:    nextWatched,
 			err:        history.Set(identifier, nextWatched),
 		}
@@ -550,20 +559,6 @@ func removeLastRune(value string) string {
 		return ""
 	}
 	return string(characters[:len(characters)-1])
-}
-
-func watchedEntryID(scope string, entry webdav.Entry) (string, bool) {
-	if entry.URL == nil || entry.IsCollection || !isVideoFile(entry.Name) {
-		return "", false
-	}
-	mediaURL := cloneURL(entry.URL)
-	mediaURL.User = nil
-	mediaURL.RawQuery = ""
-	mediaURL.ForceQuery = false
-	mediaURL.Fragment = ""
-	mediaURL.RawFragment = ""
-	digest := sha256.Sum256([]byte(strings.TrimSpace(scope) + "\x00" + mediaURL.String()))
-	return hex.EncodeToString(digest[:]), true
 }
 
 func (m *Model) clearNotice() {

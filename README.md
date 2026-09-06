@@ -138,7 +138,7 @@ the installed version.
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: inspect complete entry details;
 - `/`: search the current directory;
-- `w`: mark or unmark the selected video as watched;
+- `w`: mark or unmark the selected video or directory as watched;
 - `?`: open or close built-in help;
 - `q`: open the quit confirmation;
 - `Ctrl+C`: quit immediately.
@@ -147,10 +147,12 @@ Opening an MKV or MP4 file first displays a confirmation. Confirming creates a
 temporary authenticated stream and opens it in IINA. IINA receives neither the
 WebDAV password nor the remote media URL.
 
-Watched videos display a `✓` marker in the list. This state is stored locally,
-not written to the WebDAV server. arag stores only opaque SHA-256 identifiers
-derived from the account scope and media URL; file names, remote URLs, and
-credentials are not written to watched history.
+Watched videos and completed directories display a `✓` marker in the list.
+Directory state is explicit: marking a season does not automatically mark its
+episodes or parent series directory. This state is stored locally, not written
+to the WebDAV server. arag stores only opaque SHA-256 identifiers derived from
+the account scope and entry URL; file names, remote URLs, and credentials are
+not written to watched history.
 
 Press `/` to search the entries already loaded for the current directory.
 Search is case-insensitive and updates as text is entered. `Enter` applies the
