@@ -22,6 +22,7 @@ const (
 	minimumNameWidth    = 4
 	fileSizeWidth       = 10
 	watchedMarkerWidth  = 2
+	listScrolloff       = 2
 	maximumModalWidth   = 64
 	minimumFramedHeight = 8
 	minimumFramedWidth  = 30
@@ -30,14 +31,8 @@ const (
 // View renders the current state without performing I/O or business logic.
 func (m *Model) View() tea.View {
 	theme := newViewTheme(m.darkBackground)
-	width, height := m.screenSize()
-	bodyHeight := height - screenChromeHeight
-	if m.notice != "" && m.canShowBrowser() {
-		bodyHeight--
-	}
-	if bodyHeight < 1 {
-		bodyHeight = 1
-	}
+	width, _ := m.screenSize()
+	bodyHeight := m.browserBodyHeight()
 
 	header := m.renderHeader(theme, width)
 	separator := theme.separator.Render(strings.Repeat("─", width))
@@ -131,7 +126,7 @@ func (m *Model) renderBrowser(theme viewTheme, width, height int) string {
 }
 
 func (m *Model) renderEntryList(theme viewTheme, width, height int) string {
-	start, end := visibleRange(m.selected, len(m.visibleEntries), height)
+	start, end := visibleRange(m.selected, len(m.visibleEntries), height, m.listOffset)
 	lines := make([]string, 0, height)
 	for visibleIndex := start; visibleIndex < end; visibleIndex++ {
 		entryIndex := m.visibleEntries[visibleIndex]
@@ -433,6 +428,15 @@ func (m *Model) screenSize() (int, int) {
 		height = defaultScreenHeight
 	}
 	return max(1, width), max(screenChromeHeight+1, height)
+}
+
+func (m *Model) browserBodyHeight() int {
+	_, height := m.screenSize()
+	bodyHeight := height - screenChromeHeight
+	if m.notice != "" && m.canShowBrowser() {
+		bodyHeight--
+	}
+	return max(1, bodyHeight)
 }
 
 func (m *Model) nameWidth() int {

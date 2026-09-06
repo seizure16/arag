@@ -26,6 +26,8 @@ The UI requests the terminal background color during initialization. `Update()`
 stores whether that background is light or dark, and `View()` selects the
 corresponding presentation styles without performing terminal I/O. Lip Gloss
 handles ANSI styling, Unicode-aware widths, and responsive panel composition.
+`Update()` also maintains the list viewport offset so long directories retain
+a two-row scroll margin without moving navigation logic into `View()`.
 
 ---
 

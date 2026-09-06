@@ -145,6 +145,10 @@ the installed version.
 - `q`: open the quit confirmation;
 - `Ctrl+C`: quit immediately.
 
+When the list is longer than the available space, arag keeps up to two rows of
+context above and below the selection. The margin is reduced naturally near
+the beginning or end of the list and on very small terminals.
+
 Opening an MKV or MP4 file first displays a confirmation. Confirming creates a
 temporary authenticated stream and opens it in IINA. IINA receives neither the
 WebDAV password nor the remote media URL.

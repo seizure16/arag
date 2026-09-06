@@ -118,6 +118,42 @@ func TestModelMovesSelectionWithArrowsAndVimKeys(t *testing.T) {
 	}
 }
 
+func TestModelKeepsContextAroundSelectionWhileScrolling(t *testing.T) {
+	t.Parallel()
+
+	names := make([]string, 10)
+	for index := range names {
+		names[index] = fmt.Sprintf("item-%02d", index)
+	}
+	model := loadedModel(names...)
+	model.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
+
+	for range 4 {
+		model.Update(key("down"))
+	}
+	view := viewText(model)
+	if model.selected != 4 || model.listOffset != 1 {
+		t.Fatalf("downward scroll = selected %d, offset %d", model.selected, model.listOffset)
+	}
+	if strings.Contains(view, "item-00") || !strings.Contains(view, "item-06") {
+		t.Fatalf("downward scroll does not keep lower context: %q", view)
+	}
+
+	for range 5 {
+		model.Update(key("down"))
+	}
+	for range 4 {
+		model.Update(key("up"))
+	}
+	view = viewText(model)
+	if model.selected != 5 || model.listOffset != 3 {
+		t.Fatalf("upward scroll = selected %d, offset %d", model.selected, model.listOffset)
+	}
+	if strings.Contains(view, "item-02") || !strings.Contains(view, "item-03") {
+		t.Fatalf("upward scroll does not keep upper context: %q", view)
+	}
+}
+
 func TestModelSearchesCurrentDirectoryWithoutNetworkRequest(t *testing.T) {
 	t.Parallel()
 

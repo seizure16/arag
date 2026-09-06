@@ -51,6 +51,7 @@ type Model struct {
 	entries             []webdav.Entry
 	visibleEntries      []int
 	selected            int
+	listOffset          int
 	searching           bool
 	searchQuery         string
 	watchedFilter       watchedFilter
@@ -179,6 +180,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshEntryWatched()
 		m.clearSearch()
 		m.selected = 0
+		m.listOffset = 0
 		m.currentDirectory = nil
 		m.history = nil
 		m.loading = false
@@ -213,6 +215,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		m.err = nil
 		m.finishRequest()
+		m.updateListOffset()
 	case loadFailedMsg:
 		if msg.requestID != m.requestID {
 			return m, nil
@@ -255,9 +258,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshEntryWatched()
 		m.refreshVisibleEntries()
 		m.selected = clampSelection(m.selected, len(m.visibleEntries))
+		m.updateListOffset()
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.updateListOffset()
 		if m.connection != nil {
 			m.connection.resize(msg.Width)
 		}
@@ -286,6 +291,7 @@ func (m *Model) startLoad(directory *url.URL, selected int) tea.Cmd {
 	m.requestCancel = cancel
 	m.requestID++
 	m.targetSelection = selected
+	m.listOffset = 0
 	m.loading = true
 	m.showHelp = false
 	m.showDetails = false
@@ -379,11 +385,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !m.loading && m.err == nil && m.selected > 0 {
 			m.selected--
 			m.clearNotice()
+			m.updateListOffset()
 		}
 	case "down", "j":
 		if !m.loading && m.err == nil && m.selected < len(m.visibleEntries)-1 {
 			m.selected++
 			m.clearNotice()
+			m.updateListOffset()
 		}
 	case "enter", "l":
 		if !m.loading && m.err == nil && len(m.visibleEntries) > 0 {
@@ -404,6 +412,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.watchedFilter = m.watchedFilter.next()
 			m.refreshVisibleEntries()
 			m.selected = 0
+			m.listOffset = 0
 			m.notice = "Filter: " + m.watchedFilter.label() + "."
 			m.noticeIsError = false
 		}
@@ -518,21 +527,25 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up":
 		if m.selected > 0 {
 			m.selected--
+			m.updateListOffset()
 		}
 	case "down":
 		if m.selected < len(m.visibleEntries)-1 {
 			m.selected++
+			m.updateListOffset()
 		}
 	case "backspace":
 		m.searchQuery = removeLastRune(m.searchQuery)
 		m.refreshVisibleEntries()
 		m.selected = 0
+		m.listOffset = 0
 	default:
 		text := printableSearchText(msg.Key().Text)
 		if text != "" {
 			m.searchQuery += text
 			m.refreshVisibleEntries()
 			m.selected = 0
+			m.listOffset = 0
 		}
 	}
 	return m, nil
@@ -543,6 +556,7 @@ func (m *Model) clearSearch() {
 	m.searchQuery = ""
 	m.refreshVisibleEntries()
 	m.selected = clampSelection(m.selected, len(m.visibleEntries))
+	m.updateListOffset()
 }
 
 func (m *Model) refreshVisibleEntries() {
@@ -603,19 +617,35 @@ func sortedEntries(entries []webdav.Entry) []webdav.Entry {
 	return result
 }
 
-func visibleRange(selected, total, limit int) (int, int) {
+func visibleRange(selected, total, limit, offset int) (int, int) {
+	if total <= 0 || limit <= 0 {
+		return 0, 0
+	}
 	if total <= limit {
 		return 0, total
 	}
-	start := selected - limit + 1
-	if start < 0 {
-		start = 0
+	maximumStart := total - limit
+	start := min(max(0, offset), maximumStart)
+	margin := min(listScrolloff, max(0, (limit-1)/2))
+	if selected < start+margin {
+		start = selected - margin
+	} else if selected > start+limit-1-margin {
+		start = selected - limit + 1 + margin
 	}
-	end := start + limit
-	if end > total {
-		end = total
+	start = min(max(0, start), maximumStart)
+	return start, start + limit
+}
+
+func (m *Model) updateListOffset() {
+	if m == nil {
+		return
 	}
-	return start, end
+	m.listOffset, _ = visibleRange(
+		m.selected,
+		len(m.visibleEntries),
+		m.browserBodyHeight(),
+		m.listOffset,
+	)
 }
 
 func clampSelection(selected, total int) int {

@@ -65,6 +65,11 @@ and exit shortcuts. It closes with `?` or `Esc` and prevents background
 navigation while open. Arrow keys remain available so that the interface is
 accessible to users who do not know Vim.
 
+Long lists use a two-row scroll margin around the selection whenever space and
+remaining entries allow it. This keeps upcoming entries visible while moving
+down and previous entries visible while moving up. The margin shrinks near the
+beginning and end of the list or when the terminal is too short.
+
 ## Search
 
 Pressing `/` opens a search prompt for the current directory. Text input
