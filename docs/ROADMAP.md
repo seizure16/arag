@@ -36,6 +36,7 @@
 - [x] prebuilt binaries for supported platforms
 - [ ] signed and notarized macOS binaries
 - [x] search within the current directory
+- [x] local watched-state filtering
 - [x] persistent local watched state for videos
 - [x] explicit watched state for directories
 - [ ] persistent navigation history

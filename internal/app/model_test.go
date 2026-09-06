@@ -842,6 +842,8 @@ func TestModelShowsAndClosesHelp(t *testing.T) {
 		"Open selected entry",
 		"i",
 		"Show entry details",
+		"f",
+		"Cycle watched-state filter",
 		"/",
 		"Search the current directory",
 		"q",

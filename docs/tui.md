@@ -50,6 +50,7 @@ available to bypass the form.
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: show or hide details for the selected entry;
 - `/`: search the current directory;
+- `f`: cycle through all, unwatched, and watched entries;
 - `w`: mark or unmark the selected video or directory as watched;
 - `?`: show or hide the built-in help;
 - `Esc`: close the details dialog;
@@ -79,6 +80,17 @@ search prompt is active.
 Search is local to the current directory. It does not recurse into child
 directories and does not trigger an additional WebDAV request. Entering or
 leaving a directory clears the current query.
+
+## Watched-state filter
+
+Pressing `f` cycles through `All`, `Unwatched`, and `Watched`. The two status
+filters include only entries that support watched state: videos and
+directories. Unsupported files remain available in `All`.
+
+The status filter combines with text search and remains active when entering or
+leaving directories. The footer always displays its current value outside the
+search prompt; the search footer includes any active non-default filter. Like
+search, status filtering uses only model state and performs no WebDAV request.
 
 ## Opening media
 

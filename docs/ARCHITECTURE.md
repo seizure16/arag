@@ -154,8 +154,10 @@ standard WebDAV servers.
     when it is replaced or the application exits.
 11. Pressing `w` on a video or directory saves its watched state locally and
     refreshes the visible marker after the write succeeds.
-12. Pressing `/` filters the entries already present in model state. Search
+12. Pressing `/` searches the entries already present in model state. Search
     never starts a WebDAV request and is cleared when changing directories.
+13. Pressing `f` filters the same model state by watched status. The status
+    filter remains active across navigation and never starts a WebDAV request.
 
 When a command-line URL is provided, configuration creates the same client and
 player before starting Bubble Tea, preserving a non-interactive entry path for

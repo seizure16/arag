@@ -102,8 +102,15 @@ func (m *Model) renderBody(theme viewTheme, width, height int) string {
 	case len(m.entries) == 0:
 		return renderCenteredState(theme, width, height, "Empty directory", "There are no entries here")
 	case len(m.visibleEntries) == 0:
-		query := ansi.Truncate(displayText(m.searchQuery), max(1, width-12), "…")
-		return renderCenteredState(theme, width, height, "No matching entries", "Search: "+query)
+		detail := "Filter: " + m.watchedFilter.label()
+		if m.searchQuery != "" {
+			query := ansi.Truncate(displayText(m.searchQuery), max(1, width-12), "…")
+			detail = "Search: " + query
+			if m.watchedFilter != filterAll {
+				detail += " · Filter: " + m.watchedFilter.label()
+			}
+		}
+		return renderCenteredState(theme, width, height, "No matching entries", detail)
 	case m.opening:
 		return renderCenteredState(theme, width, height, "Opening video…", "Preparing the secure local stream")
 	default:
@@ -225,6 +232,7 @@ func (m *Model) renderHelpModal(theme viewTheme, width, height int) string {
 		theme.section.Render("Information"),
 		helpLine(theme, "i", "Show entry details"),
 		helpLine(theme, "w", "Toggle watched or completed state"),
+		helpLine(theme, "f", "Cycle watched-state filter"),
 		helpLine(theme, "/", "Search the current directory"),
 		helpLine(theme, "?", "Close this help"),
 		"",
@@ -318,6 +326,7 @@ func (m *Model) renderNotice(theme viewTheme, width int) string {
 
 func (m *Model) renderFooter(theme viewTheme, width int) string {
 	var shortcuts []string
+	filterLabel := strings.ToLower(m.watchedFilter.label())
 	switch {
 	case m.confirmQuit:
 		shortcuts = []string{"enter", "confirm", "esc", "cancel"}
@@ -348,9 +357,9 @@ func (m *Model) renderFooter(theme viewTheme, width int) string {
 		case width < 32:
 			shortcuts = []string{"↑↓", "move", "/", "search"}
 		case width < 64:
-			shortcuts = []string{"↑↓/jk", "move", "enter", "open", "/", "search"}
+			shortcuts = []string{"↑↓/jk", "move", "enter", "open", "/", "search", "f", filterLabel}
 		default:
-			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "/", "search", "w", "status", "?", "help", "q", "quit"}
+			shortcuts = []string{"↑↓/jk", "navigate", "enter/l", "open", "/", "search", "f", filterLabel, "w", "status", "?", "help", "q", "quit"}
 		}
 	}
 	if width < 32 {
@@ -394,6 +403,9 @@ func (m *Model) renderSearchFooter(theme viewTheme, width int) string {
 	count := fmt.Sprintf("%d/%d", len(m.visibleEntries), len(m.entries))
 	prefix := theme.shortcutKey.Render("/") + " " + theme.label.Render("Search: ")
 	suffixText := count + " " + state
+	if m.watchedFilter != filterAll {
+		suffixText += " · " + m.watchedFilter.label()
+	}
 	if width >= 48 {
 		suffixText += " · " + hint
 	}

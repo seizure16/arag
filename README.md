@@ -15,6 +15,7 @@ current MVP can:
 - authenticate once per in-memory session;
 - browse directories with arrow keys or `hjkl`;
 - search entries in the current directory without additional WebDAV requests;
+- filter the current directory by watched state;
 - inspect complete file and directory metadata;
 - mark videos as watched and retain that state between sessions;
 - display responsive built-in keyboard help;
@@ -138,6 +139,7 @@ the installed version.
 - left arrow, `h`, or `Backspace`: return to the parent directory;
 - `i`: inspect complete entry details;
 - `/`: search the current directory;
+- `f`: cycle through all, unwatched, and watched entries;
 - `w`: mark or unmark the selected video or directory as watched;
 - `?`: open or close built-in help;
 - `q`: open the quit confirmation;
@@ -158,6 +160,11 @@ Press `/` to search the entries already loaded for the current directory.
 Search is case-insensitive and updates as text is entered. `Enter` applies the
 current query, while `Esc` clears it. Search does not recursively load remote
 directories or make another WebDAV request.
+
+Press `f` to cycle through `All`, `Unwatched`, and `Watched`. Status filters
+include only videos and directories when active, combine with the current text
+search, and remain active while navigating. Filtering is local and does not
+make another WebDAV request.
 
 ## Security
 

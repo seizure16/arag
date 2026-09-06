@@ -53,6 +53,7 @@ type Model struct {
 	selected            int
 	searching           bool
 	searchQuery         string
+	watchedFilter       watchedFilter
 	targetSelection     int
 	loading             bool
 	showHelp            bool
@@ -252,6 +253,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.noticeIsError = false
 		m.refreshEntryWatched()
+		m.refreshVisibleEntries()
+		m.selected = clampSelection(m.selected, len(m.visibleEntries))
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -396,6 +399,14 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !m.loading && m.err == nil && len(m.visibleEntries) > 0 && !m.savingWatched {
 			return m, m.toggleSelectedWatched()
 		}
+	case "f":
+		if !m.loading && m.err == nil && len(m.entries) > 0 {
+			m.watchedFilter = m.watchedFilter.next()
+			m.refreshVisibleEntries()
+			m.selected = 0
+			m.notice = "Filter: " + m.watchedFilter.label() + "."
+			m.noticeIsError = false
+		}
 	case "/":
 		if !m.loading && m.err == nil && len(m.entries) > 0 {
 			m.searching = true
@@ -456,7 +467,7 @@ func (m *Model) openVideo(entry *webdav.Entry) tea.Cmd {
 
 func (m *Model) toggleSelectedWatched() tea.Cmd {
 	entry := m.selectedEntry()
-	if entry == nil || (!entry.IsCollection && !isVideoFile(entry.Name)) {
+	if entry == nil || !tracksWatchedState(*entry) {
 		m.notice = "Only directories and video files can be tracked."
 		m.noticeIsError = true
 		return nil
@@ -538,7 +549,11 @@ func (m *Model) refreshVisibleEntries() {
 	m.visibleEntries = m.visibleEntries[:0]
 	query := strings.ToLower(m.searchQuery)
 	for index, entry := range m.entries {
-		if query == "" || strings.Contains(strings.ToLower(entry.Name), query) {
+		if query != "" && !strings.Contains(strings.ToLower(entry.Name), query) {
+			continue
+		}
+		watched := index < len(m.entryWatched) && m.entryWatched[index]
+		if m.watchedFilter.matches(entry, watched) {
 			m.visibleEntries = append(m.visibleEntries, index)
 		}
 	}
