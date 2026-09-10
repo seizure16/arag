@@ -284,14 +284,33 @@ func sameOrigin(left, right *url.URL) bool {
 }
 
 func sameResource(left, right *url.URL) bool {
-	return sameOrigin(left, right) &&
-		strings.TrimSuffix(left.EscapedPath(), "/") == strings.TrimSuffix(right.EscapedPath(), "/")
+	leftPath, leftOK := canonicalEscapedPath(left)
+	rightPath, rightOK := canonicalEscapedPath(right)
+	return sameOrigin(left, right) && leftOK && rightOK &&
+		strings.TrimSuffix(leftPath, "/") == strings.TrimSuffix(rightPath, "/")
 }
 
 func withinRoot(root, candidate *url.URL) bool {
-	rootPath := ensureTrailingSlash(root.EscapedPath())
-	candidatePath := ensureTrailingSlash(candidate.EscapedPath())
-	return sameOrigin(root, candidate) && strings.HasPrefix(candidatePath, rootPath)
+	rootPath, rootOK := canonicalEscapedPath(root)
+	candidatePath, candidateOK := canonicalEscapedPath(candidate)
+	if !sameOrigin(root, candidate) || !rootOK || !candidateOK {
+		return false
+	}
+	return strings.HasPrefix(ensureTrailingSlash(candidatePath), ensureTrailingSlash(rootPath))
+}
+
+// canonicalEscapedPath normalizes equivalent encodings within each path
+// segment without turning an escaped slash into a directory separator.
+func canonicalEscapedPath(value *url.URL) (string, bool) {
+	segments := strings.Split(value.EscapedPath(), "/")
+	for index, segment := range segments {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil || decoded == "." || decoded == ".." {
+			return "", false
+		}
+		segments[index] = url.PathEscape(decoded)
+	}
+	return strings.Join(segments, "/"), true
 }
 
 func ensureTrailingSlash(value string) string {

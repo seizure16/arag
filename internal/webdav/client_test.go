@@ -198,6 +198,82 @@ func TestClientRejectsDirectoryOutsideRoot(t *testing.T) {
 	}
 }
 
+func TestParseResponseAcceptsEquivalentPathEncodings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		directoryPath string
+		responsePath  string
+		fileName      string
+	}{
+		{
+			name:          "apostrophe",
+			directoryPath: "/webdav/Marvel%27s.Show/",
+			responsePath:  "/webdav/Marvel's.Show/",
+			fileName:      "Marvel's.Show.E01.mkv",
+		},
+		{
+			name:          "spaces",
+			directoryPath: "/webdav/Game%20of%20Thrones/",
+			responsePath:  "/webdav/Game of Thrones/",
+			fileName:      "Episode 01.mkv",
+		},
+	}
+
+	for _, test := range tests {
+		test := test
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			directoryURL, err := url.Parse("https://example.com" + test.directoryPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := fmt.Sprintf(`<multistatus xmlns="DAV:">
+  <response>
+    <href>%s</href>
+    <propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat>
+  </response>
+  <response>
+    <href>%s%s</href>
+    <propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat>
+  </response>
+</multistatus>`, test.responsePath, test.responsePath, test.fileName)
+
+			entries, err := parseResponse(strings.NewReader(response), directoryURL)
+			if err != nil {
+				t.Fatalf("parseResponse() error = %v", err)
+			}
+			if len(entries) != 1 || entries[0].Name != test.fileName {
+				t.Fatalf("entries = %+v, want file %q", entries, test.fileName)
+			}
+		})
+	}
+}
+
+func TestWithinRootRejectsEscapedTraversal(t *testing.T) {
+	t.Parallel()
+
+	root, err := url.Parse("https://example.com/webdav/safe/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []string{
+		"https://example.com/webdav/safe/%2E%2E/private/",
+		"https://example.com/webdav/safe%2F..%2Fprivate/file.mkv",
+		"https://example.com/webdav/safely/file.mkv",
+	}
+	for _, rawURL := range tests {
+		candidate, parseErr := url.Parse(rawURL)
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+		if withinRoot(root, candidate) {
+			t.Errorf("withinRoot() accepted %q", rawURL)
+		}
+	}
+}
+
 func TestNewClientValidation(t *testing.T) {
 	t.Parallel()
 
