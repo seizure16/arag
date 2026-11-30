@@ -15,8 +15,9 @@ are sanitized instead of forwarding upstream errors that might contain URLs.
 `internal/library` coordinates one authenticated session, lazy depth-one
 navigation, opaque item handles, breadcrumbs, manual watched state, and playback.
 Requests are serialized. Failed navigation retains the previous listing; failed
-connection retains the previous session. Only currently listed video handles may
-trigger playback, rather than accepting arbitrary URLs from the browser.
+connection retains the previous session. Only currently listed or catalogued
+video handles may trigger playback, rather than accepting arbitrary URLs from
+the browser.
 
 Playback uses an application-lifetime context independent of the HTTP request.
 Disconnect, replacement playback, and process shutdown stop active streams. A
@@ -24,10 +25,26 @@ failed launch retains the previous stream. `internal/watched.EntryID` preserves
 the existing identifier algorithm across both interfaces. The existing TUI
 continues to manage its own presentation and navigation state.
 
-The first web milestone deliberately browses real folders rather than building a
-recursive media catalog. There is no metadata provider, poster lookup, browser
-video playback, CDN, or additional frontend dependency. Browser tabs share one
-local session; this API is not a multi-user or LAN-facing service.
+### Movies indexing
+
+The Movies catalog scans a configurable relative source (`films/` by default)
+with sequential depth-one WebDAV requests. Traversal runs outside the browser
+state lock, allowing catalog snapshots and progress polling during remote I/O.
+Scan cancellation follows the authenticated session lifetime; disconnected or
+replaced sessions cannot publish results into the new session. Traversal is
+bounded and deduplicated, and entries must remain inside the configured source.
+
+Catalog snapshots expose opaque session handles, never remote URLs. Successful
+scans are persisted atomically with restricted permissions in a local JSON file
+scoped to the connection and source. Persisted items contain relative paths,
+names, and sizes, not credentials or full server URLs. Cached entries reuse the
+existing watched-ID algorithm. Failed scans do not replace a previous complete
+catalog; manual scanning refreshes additions and removals.
+
+There is no metadata provider, poster lookup, browser video playback, CDN, or
+additional frontend dependency. Each supported video remains a separate item;
+indexing is not movie identification. Browser tabs share one local session; this
+API is not a multi-user or LAN-facing service.
 
 ## UI
 

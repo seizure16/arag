@@ -58,11 +58,42 @@ opens an entry, Backspace returns to the parent, and Escape returns from details
 Watched identifiers are shared with the terminal interface. Launching IINA does
 not automatically mark a video as watched.
 
-This is not yet an indexed Movies/Series catalog. Posters, TMDB identification,
-automatic episode grouping, and playback-position tracking are not included.
+### Movies catalog
+
+The **Movies** section collects MKV and MP4 files from `films/` and its nested
+folders into one grid. This path is relative to the WebDAV root entered at
+connection time. It can be changed without rebuilding Arag:
+
+```bash
+go run ./cmd/arag -web -movies-source 'media/films/'
+```
+
+The initial scan runs in the background and reports its progress. **Folders**
+keeps the existing directory browser. Use the library scan action to discover
+new files or remove deleted files from the catalog; no remote files are modified.
+Each complete scan is saved locally and reloaded on the next connection to the
+same server and account. A failed refresh retains the previous complete catalog.
+The cache contains relative file paths, names, and sizes, but no credentials or
+full remote URLs. It is stored under `arag/catalog` in the operating system's
+user configuration directory, with restricted file permissions.
+
+The source path is case-sensitive and must be a non-empty relative folder path
+without `.` or `..` segments. Connect to the parent WebDAV root (not directly to
+`films/`) when using the default source. Scan errors are shown in Movies and can
+be retried with the scan action. Scans are limited to 10,000 folders and 100,000
+videos to keep unexpectedly large trees bounded.
+
+Each video file is a separate catalog entry; alternate versions, extras, and
+sample videos are not automatically grouped or identified yet.
+Posters, TMDB identification, automatic episode grouping, and playback-position
+tracking are not included.
 Files use neutral artwork rather than fabricated movie metadata. The browser
 and IINA must run on the same Mac; remote control from another device is not
 supported. One browsing session is shared by tabs in the same Arag process.
+
+The frontend behavior tests require Node.js and can be run independently with
+`node --test internal/webui/assets_test.cjs`. Node.js is not needed to build or
+run Arag.
 
 ## Install a release
 

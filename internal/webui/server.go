@@ -122,6 +122,19 @@ type action struct {
 }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/movies" {
+		if r.Method != http.MethodGet {
+			fail(w, 405, "Method not allowed.")
+			return
+		}
+		catalog, err := s.browser.Movies()
+		if err != nil {
+			fail(w, 400, publicError(err))
+			return
+		}
+		respond(w, catalog)
+		return
+	}
 	if r.URL.Path == "/api/session" {
 		if r.Method != http.MethodGet {
 			fail(w, 405, "Method not allowed.")
@@ -157,6 +170,13 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/movies/scan":
+			result, err = s.browser.ScanMovies()
+		case "/api/movies/play":
+			err = s.browser.PlayMovie(input.ID)
+			result = map[string]bool{"ok": true}
+		case "/api/movies/watched":
+			result, err = s.browser.SetMovieWatched(input.ID, input.Watched)
 		case "/api/browse":
 			result, err = s.browser.Browse(r.Context(), input.ID)
 		case "/api/play":

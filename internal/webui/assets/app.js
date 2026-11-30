@@ -3,6 +3,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { csrf: '', connected: false, listing: null, selected: null, preset: 'custom', view: 'grid', watched: 'all', busy: false, serial: 0, retry: null, toastTimer: null };
+  Object.assign(state, { section: 'folders', catalog: null, pollTimer: null, pollController: null, movieEpoch: 0 });
   const show = (id, visible) => { $(id).hidden = !visible; };
   const text = (id, value) => { $(id).textContent = value; };
 
@@ -27,7 +28,7 @@
     let data;
     try { data = await response.json(); } catch { throw new Error('The server returned an unreadable response. Please try again.'); }
     if (!response.ok) throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${response.status}).`);
-    if (typeof data?.error === 'string') throw new Error(data.error);
+    if (typeof data?.error === 'string' && !path.startsWith('movies')) throw new Error(data.error);
     return data;
   }
 
@@ -42,6 +43,7 @@
 
   async function action(label, work, retry = null) {
     if (state.busy) return;
+    stopPolling();
     const serial = ++state.serial;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
@@ -62,6 +64,7 @@
       clearTimeout(timeout);
       if (serial === state.serial) {
         lock(false);
+        schedulePoll();
         if (state.selected) {
           $('play').disabled = !state.selected.video;
           $('mark').disabled = !state.selected.video;
@@ -102,6 +105,7 @@
 
   function renderEntries() {
     if (!state.listing) return;
+    const focused = document.activeElement?.closest('#entries .entry')?.dataset.id;
     const query = $('filter').value.trim().toLocaleLowerCase();
     const entries = state.listing.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query) && (state.watched === 'all' || (!entry.directory && entry.watched === (state.watched === 'watched'))));
     const container = $('entries');
@@ -120,10 +124,11 @@
       button.addEventListener('click', () => open(entry));
       container.append(button);
     }
-    text('count', `${state.listing.entries.length} ${state.listing.entries.length === 1 ? 'item' : 'items'} in this folder${query || state.watched !== 'all' ? ` · ${entries.length} shown` : ''}`);
+    if (focused) [...container.children].find((node) => node.dataset.id === focused)?.focus();
+    text('count', `${state.listing.entries.length} ${state.listing.entries.length === 1 ? 'item' : 'items'} ${state.section === 'movies' ? 'in your library' : 'in this folder'}${query || state.watched !== 'all' ? ` · ${entries.length} shown` : ''}`);
     show('empty', entries.length === 0);
     const filtered = Boolean(query || state.watched !== 'all');
-    text('empty-title', filtered ? 'No matching files' : 'This folder is empty');
+    text('empty-title', filtered ? 'No matching files' : state.section === 'movies' ? (state.catalog?.scanning ? 'Scanning for movies…' : 'No movies yet') : 'This folder is empty');
     text('empty-description', filtered ? 'Try another filter. Watched filters show files only, not folders.' : 'Files will appear here when they are added to your server.');
     show('clear-filter', filtered);
   }
@@ -132,6 +137,7 @@
     state.listing = listing(value);
     state.connected = true;
     if (reset) { $('filter').value = ''; state.selected = null; }
+    sectionUI();
     text('folder-title', value.name || 'WebDAV');
     const parent = value.breadcrumbs.at(-2);
     show('parent', Boolean(parent));
@@ -152,13 +158,15 @@
     action('Loading folder…', async (signal, current) => {
       const data = listing(await request('browse', { id }, signal));
       if (!current()) return;
+      state.section = 'folders';
+      state.selected = null;
       renderListing(data, true);
       $('main').focus();
     }, () => browse(id));
   }
 
   function goToParent() {
-    if (state.busy) return;
+    if (state.busy || state.section === 'movies') return;
     const parent = state.listing?.breadcrumbs.at(-2);
     if (parent) browse(parent.id);
   }
@@ -175,6 +183,7 @@
     const entry = state.selected;
     if (!entry) return;
     screens();
+    text('back', state.section === 'movies' ? '← Back to Movies' : '← Back to folder');
     text('detail-name', entry.name);
     text('detail-art', glyph(entry));
     text('detail-size', size(entry.size));
@@ -204,9 +213,89 @@
       const directory = data.connected ? listing(data.directory) : null;
       state.csrf = data.csrf;
       state.connected = data.connected;
-      if (directory) renderListing(directory, true);
+      if (directory) { renderListing(directory, true); await enterMovies(signal, current); }
       else screens();
     }, session);
+  }
+
+  function catalog(value) {
+    if (!value || typeof value.source !== 'string' || typeof value.scanning !== 'boolean' || !Number.isFinite(value.scanned) || typeof value.error !== 'string' || typeof value.updated !== 'string' || !Array.isArray(value.entries)) throw new Error('The server returned an invalid movie catalog.');
+    listing({ name: 'Movies', breadcrumbs: [{ id: '', name: 'Movies' }], entries: value.entries });
+    return value;
+  }
+
+  function sectionUI() {
+    const movie = state.section === 'movies';
+    for (const id of ['movies', 'root']) {
+      if ((id === 'movies') === movie) $(id).setAttribute('aria-current', 'page');
+      else $(id).removeAttribute('aria-current');
+    }
+    show('breadcrumbs', !movie);
+    show('movie-status', movie);
+    if (movie) show('parent', false);
+    text('refresh', movie ? 'Scan / Refresh library' : 'Refresh');
+    text('filter-label', movie ? 'Filter movies' : 'Filter this folder');
+    $('filter').placeholder = movie ? 'Filter movies' : 'Filter this folder';
+    $('entries').setAttribute('aria-label', movie ? 'Movies' : 'Folder contents');
+  }
+
+  function renderCatalog(value) {
+    state.catalog = catalog(value);
+    state.listing = { entries: value.entries.filter((entry) => entry.video && !entry.directory) };
+    sectionUI();
+    text('folder-title', 'Movies');
+    text('movie-status', `${value.scanning ? 'Scanning · ' : ''}${value.scanned} folders checked · ${state.listing.entries.length} videos · Source: ${value.source}${value.error ? ` · Scan error: ${value.error}. Try Scan / Refresh library again.` : ''}`);
+    renderEntries();
+    screens();
+  }
+
+  function stopPolling() {
+    clearTimeout(state.pollTimer);
+    state.pollController?.abort();
+    state.pollController = null;
+    state.movieEpoch++;
+  }
+
+  function schedulePoll() {
+    clearTimeout(state.pollTimer);
+    if (!state.connected || state.section !== 'movies' || !state.catalog?.scanning || state.busy) return;
+    const epoch = state.movieEpoch;
+    state.pollTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      state.pollController = controller;
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const value = catalog(await request('movies', undefined, controller.signal));
+        if (epoch === state.movieEpoch && !state.busy) renderCatalog(value);
+      } catch (error) {
+        if (epoch === state.movieEpoch) text('movie-status', 'Could not refresh scan progress. Retrying… Use Scan / Refresh library to retry manually.');
+      } finally {
+        clearTimeout(timeout);
+        if (epoch === state.movieEpoch) { state.pollController = null; schedulePoll(); }
+      }
+    }, 1000);
+  }
+
+  async function enterMovies(signal, current) {
+    state.section = 'movies';
+    state.selected = null;
+    $('filter').value = '';
+    renderCatalog(state.catalog || { source: '', scanning: false, scanned: 0, error: '', updated: '', entries: [] });
+    text('empty-title', 'Loading movies…');
+    let value = catalog(await request('movies', undefined, signal));
+    if (!current()) return;
+    renderCatalog(value);
+    if (!value.updated && !value.scanning && !value.error) {
+      value = catalog(await request('movies/scan', {}, signal));
+      if (current()) renderCatalog(value);
+    }
+  }
+
+  function scanMovies() {
+    action('Starting library scan…', async (signal, current) => {
+      const value = catalog(await request('movies/scan', {}, signal));
+      if (current()) renderCatalog(value);
+    }, scanMovies);
   }
 
   let customURL = '';
@@ -242,6 +331,7 @@
       const data = listing(await pending);
       if (!current()) return;
       renderListing(data, true);
+      await enterMovies(signal, current);
       text('connection-state', state.preset === 'seedhost' ? 'Connected to Seedhost' : 'Connected to WebDAV');
       $('main').focus();
       toast('Connected to your server');
@@ -266,7 +356,8 @@
   });
   $('root').addEventListener('click', () => browse(''));
   $('parent').addEventListener('click', goToParent);
-  $('refresh').addEventListener('click', () => browse(state.listing.breadcrumbs.at(-1).id));
+  $('movies').addEventListener('click', () => action('Loading movies…', enterMovies));
+  $('refresh').addEventListener('click', () => state.section === 'movies' ? scanMovies() : browse(state.listing.breadcrumbs.at(-1).id));
   $('back').addEventListener('click', back);
   $('retry').addEventListener('click', () => state.retry?.());
   $('dismiss-error').addEventListener('click', () => { show('error', false); state.retry = null; });
@@ -274,7 +365,7 @@
     const entry = state.selected;
     if (!entry?.video) return;
     action('Opening IINA…', async (signal, current) => {
-      const data = await request('play', { id: entry.id }, signal);
+      const data = await request(state.section === 'movies' ? 'movies/play' : 'play', { id: entry.id }, signal);
       if (data?.ok !== true) throw new Error('Playback could not be confirmed.');
       if (current()) toast('Opened in IINA');
     }); // Never automatically repeat a playback request.
@@ -284,10 +375,12 @@
     if (!entry) return;
     const watched = !entry.watched;
     action('Updating watch status…', async (signal, current) => {
-      const data = listing(await request('watched', { id: entry.id, watched }, signal));
+      const movie = state.section === 'movies';
+      const result = await request(movie ? 'movies/watched' : 'watched', { id: entry.id, watched }, signal);
+      const data = movie ? catalog(result) : listing(result);
       if (!current()) return;
       state.selected = data.entries.find((item) => item.id === entry.id) || null;
-      renderListing(data);
+      if (movie) renderCatalog(data); else renderListing(data);
       renderDetail();
       toast(watched ? 'Marked as watched' : 'Marked as unwatched');
     });
@@ -297,7 +390,7 @@
       const data = await request('disconnect', {}, signal);
       if (data?.ok !== true) throw new Error('Disconnection could not be confirmed.');
       if (!current()) return;
-      state.connected = false; state.listing = null; state.selected = null; state.watched = 'all';
+      state.catalog = null; state.section = 'folders'; state.connected = false; state.listing = null; state.selected = null; state.watched = 'all';
       $('password').value = ''; $('filter').value = ''; $('entries').replaceChildren(); $('breadcrumbs').replaceChildren();
       document.querySelectorAll('[data-watched]').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.watched === 'all')));
       screens(); $('main').focus(); toast('Disconnected');

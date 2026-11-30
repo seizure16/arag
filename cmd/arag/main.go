@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"syscall"
@@ -107,8 +108,9 @@ func run(
 	showVersion := flags.Bool("version", false, "print version and exit")
 	webMode := flags.Bool("web", false, "launch the local web interface instead of the terminal interface")
 	noBrowser := flags.Bool("no-browser", false, "do not automatically open the web interface")
+	moviesSource := flags.String("movies-source", "films/", "Movies folder relative to the WebDAV root (web mode)")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: arag [-web] [-no-browser] [-url URL] [-user USERNAME] [-player PLAYER] [-timeout DURATION] [-version]")
+		fmt.Fprintln(stderr, "Usage: arag [-web] [-no-browser] [-movies-source PATH] [-url URL] [-user USERNAME] [-player PLAYER] [-timeout DURATION] [-version]")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Launches an interactive WebDAV connection screen when no URL is provided.")
 		fmt.Fprintln(stderr, "With -url, the password is entered without echo and is not stored.")
@@ -132,6 +134,9 @@ func run(
 	if *noBrowser && !*webMode {
 		return errors.New("-no-browser requires -web")
 	}
+	if !*webMode && *moviesSource != "films/" {
+		return errors.New("-movies-source requires -web")
+	}
 	if *timeout <= 0 {
 		return errors.New("timeout must be positive")
 	}
@@ -148,7 +153,7 @@ func run(
 		}
 	}
 	if *webMode {
-		return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer)
+		return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource)
 	}
 	if strings.TrimSpace(*baseURL) == "" {
 		model := app.NewConnectionModel(
@@ -189,7 +194,7 @@ func run(
 	return nil
 }
 
-func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history app.WatchedHistory, newClient clientFactory, newPlayer playerFactory) error {
+func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history app.WatchedHistory, newClient clientFactory, newPlayer playerFactory, moviesSource string) error {
 	browser := library.New(ctx, func(requestContext context.Context, config library.Config) (library.Session, error) {
 		client, err := newClient(webdav.Config{BaseURL: strings.TrimSpace(config.URL), Username: config.Username, Password: config.Password, RequestTimeout: timeout})
 		if err != nil {
@@ -199,8 +204,21 @@ func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeo
 		if err != nil {
 			return library.Session{}, err
 		}
-		return library.Session{Client: client, Player: newPlayer(config.Username, config.Password, kind), Entries: entries, Scope: watchedScope(config.URL, config.Username)}, nil
+		root, err := url.Parse(strings.TrimSpace(config.URL))
+		if err != nil {
+			return library.Session{}, errors.New("invalid WebDAV root")
+		}
+		root.Path = strings.TrimRight(root.Path, "/") + "/"
+		root.RawPath = ""
+		return library.Session{Client: client, Player: newPlayer(config.Username, config.Password, kind), Entries: entries, Scope: watchedScope(config.URL, config.Username), Root: root}, nil
 	}, history)
+	configurationDirectory, err := os.UserConfigDir()
+	if err != nil {
+		return errors.New("could not locate the local catalog directory")
+	}
+	if err := browser.ConfigureMovies(moviesSource, filepath.Join(configurationDirectory, "arag", "catalog")); err != nil {
+		return err
+	}
 	server, err := webui.New(browser)
 	if err != nil {
 		return fmt.Errorf("start local web interface: %w", err)

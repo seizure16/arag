@@ -29,6 +29,7 @@ type History interface {
 
 // Session holds authenticated dependencies and the initially loaded root.
 type Session struct {
+	Root    *url.URL
 	Client  Reader
 	Player  player.Player
 	Entries []webdav.Entry
@@ -71,6 +72,7 @@ type Listing struct {
 
 // Browser owns one serialized local browsing session.
 type Browser struct {
+	movies  movieState
 	mu      sync.Mutex
 	ctx     context.Context
 	factory Factory
@@ -115,6 +117,7 @@ func (b *Browser) Connect(ctx context.Context, config Config) (Listing, error) {
 	b.ids = make(map[string]string)
 	b.crumbs = []Crumb{{Name: "WebDAV"}}
 	b.entries = session.Entries
+	b.loadMoviesLocked()
 	return b.listingLocked(), nil
 }
 
@@ -209,6 +212,7 @@ func (b *Browser) SetWatched(id string, value bool) (Listing, error) {
 // Close releases credentials and stops active playback proxy sessions.
 func (b *Browser) Close() { b.mu.Lock(); defer b.mu.Unlock(); b.closeLocked() }
 func (b *Browser) closeLocked() {
+	b.stopMoviesLocked()
 	if b.cancel != nil {
 		b.cancel()
 		b.cancel = nil
