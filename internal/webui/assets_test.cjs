@@ -42,7 +42,7 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
       let data;
       let ok = true;
       if (path === 'session') data = { csrf: 'token', tmdbConfigured: true, connected: true, directory: folder };
-      else if (path === 'movies/scan') data = catalog = { ...catalog, scanning: true, entries: [item] };
+      else if (path === 'movies/sync' || path === 'movies/scan') data = catalog = { ...catalog, scanning: true, entries: [item] };
       else if (path === 'movies') data = catalog;
       else if (path === 'movies/search') {
         assert.deepEqual(JSON.parse(options.body), { id: 'movie' });
@@ -55,7 +55,7 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
       }
       else if (path === 'movies/unidentify') data = catalog = { ...catalog, entries: [item] };
       else if (path === 'movies/play') data = { ok: true };
-      else if (path === 'movies/watched') data = catalog = { ...catalog, entries: [{ ...item, watched: true }] };
+      else if (path === 'movies/watched') data = catalog = { ...catalog, entries: [{ ...item, watched: JSON.parse(options.body).watched }] };
       else if (path === 'browse') {
         ok = !failBrowse;
         data = ok ? { ...folder, breadcrumbs: [...folder.breadcrumbs, { id: 'child', name: 'Child' }] } : { error: 'Unavailable' };
@@ -69,15 +69,16 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
   const get = (id) => document.getElementById(id);
   assert.deepEqual(calls.slice(0, 3), ['session', 'movies', 'movies/scan']);
   assert.equal(get('folder-title').textContent, 'Movies');
+  assert.equal(get('entries').children[0].children[0].dataset.watched, 'false');
   assert.equal(get('entries').dataset.section, 'movies');
   get('filter').value = 'Actual';
-  get('entries').children[0].focus();
+  get('entries').children[0].children[0].focus();
   const poll = [...timers.values()].find((timer) => timer.ms === 1000);
   assert.ok(poll);
   await poll.fn();
   assert.equal(get('filter').value, 'Actual');
   assert.equal(document.activeElement.dataset.id, 'movie');
-  get('entries').children[0].click();
+  get('entries').children[0].children[0].click();
   get('identify').focus();
   get('identify').click(); await settle();
   assert.equal(get('identify-dialog').open, true);
@@ -94,13 +95,38 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
   assert.equal(calls.at(-1), 'movies/play');
   get('mark').click(); await settle();
   assert.equal(calls.at(-1), 'movies/watched');
+  let card = get('entries').children[0].children[0];
+  assert.equal(card.dataset.watched, 'true');
+  assert.match(card.attributes['aria-label'], /, watched$/);
+  assert.equal(card.children[0].children.some(node => node.className === 'kind'), false);
+  assert.equal(card.children[0].children.find(node => node.className === 'badge').textContent, '✓ Watched');
+  get('mark').click(); await settle();
+  card = get('entries').children[0].children[0];
+  assert.equal(card.dataset.watched, 'false');
+  assert.match(card.attributes['aria-label'], /, unwatched$/);
+  assert.equal(card.children[0].children.find(node => node.className === 'badge').textContent, '');
   get('back').click();
   assert.equal(document.activeElement.dataset.id, 'movie');
+  let toggle = get('entries').children[0].children[1];
+  assert.equal(toggle.attributes['aria-pressed'], 'false');
+  assert.match(toggle.attributes['aria-label'], /Mark as watched/);
+  toggle.click(); await settle();
+  assert.equal(calls.at(-1), 'movies/watched');
+  assert.equal(get('detail').hidden, true, 'Quick marking must not open details');
+  toggle = get('entries').children[0].children[1];
+  assert.equal(toggle.attributes['aria-pressed'], 'true');
+  assert.equal(document.activeElement, toggle);
+  toggle.click(); await settle();
+  assert.equal(get('entries').children[0].children[1].attributes['aria-pressed'], 'false');
+  assert.equal(get('entries').children[0].children[0].dataset.watched, 'false');
+  catalog = { ...catalog, scanning: false };
+  const progress = [...timers.values()].find(t => t.ms === 1000);
+  if (progress) await progress.fn();
   failBrowse = true;
   get('root').click(); await settle();
   assert.equal(get('movies').attributes['aria-current'], 'page');
   get('refresh').click(); await settle();
-  assert.equal(calls.at(-1), 'movies/scan');
+  assert.equal(calls.at(-1), 'movies/sync');
   failBrowse = false;
   get('root').click(); await settle();
   assert.equal(get('root').attributes['aria-current'], 'page');
@@ -168,6 +194,12 @@ async function identificationHarness(configured = true) {
       if (body) assert.equal(options.headers['X-Arag-CSRF'], 'csrf');
       if (path === 'session') return response({ csrf: 'csrf', connected: true, tmdbConfigured: configured, directory: { name: 'Root', breadcrumbs: [{ id: '', name: 'Root' }], entries: [] } });
       if (path === 'movies') return response(catalog);
+      if (path === 'movies/sync' || path === 'movies/sync-stop') {
+        assert.deepEqual(body, {});
+        const stop = path.endsWith('sync-stop');
+        catalog = { ...catalog, scanning: !stop, sync: { id: stop ? catalog.sync.id : (catalog.sync?.id || 0) + 1, running: !stop, phase: stop ? 'stopped' : 'scanning', error: '' }, identification: { running: false } };
+        return response(catalog);
+      }
       if (path === 'movies/search') return queue.length ? queue.shift()(options) : response({ query: 'Server guess', year: '2001', results: [movie] });
       if (path === 'movies/identify' || path === 'movies/unidentify') {
         if (queue.length) return queue.shift()(options);
@@ -181,9 +213,67 @@ async function identificationHarness(configured = true) {
   vm.runInNewContext(fs.readFileSync(`${__dirname}/assets/app.js`, 'utf8'), context);
   await settle();
   const get = id => document.getElementById(id);
-  get('entries').children[0].click();
-  return { get, calls, timers, handlers, queue, response, settle, document, movie, item };
+  get('entries').children[0].children[0].click();
+  return { get, calls, timers, handlers, queue, response, settle, document, movie, item,
+    setCatalog(value) { catalog = { ...catalog, ...value }; },
+    async poll() { const entry = [...timers].find(([, t]) => t.ms === 1000); assert.ok(entry); timers.delete(entry[0]); await entry[1].fn(); await settle(); }
+  };
 }
+
+test('compact sync chains scan and identify, keeps detail progress and notifies once', async () => {
+  const h = await identificationHarness(); const { get } = h;
+  h.setCatalog({ scanning: false }); await h.poll();
+  get('refresh').click(); await h.settle();
+  assert.equal(h.calls.at(-1).path, 'movies/sync');
+  assert.equal(get('refresh').disabled, true);
+  assert.match(get('sync-message').textContent, /Scanning/);
+  assert.equal(get('sync-stop').hidden, false);
+  h.setCatalog({ scanning: false, sync: { id: 1, running: true, phase: 'identifying' }, identification: { running: true, processed: 1, total: 2 } }); await h.poll();
+  assert.match(get('sync-message').textContent, /1 \/ 2/);
+  h.setCatalog({ sync: { id: 1, running: false, phase: 'completed' }, identification: { running: false }, entries: [{ ...h.item, metadata: h.movie }] }); await h.poll();
+  assert.equal(get('detail-name').textContent, h.movie.title);
+  assert.match(get('toast').textContent, /completed/);
+  assert.match(get('toast').textContent, /1 movies/);
+  assert.equal(get('sync-status').hidden, true);
+  assert.equal([...h.timers.values()].some(t => t.ms === 1000), false);
+  const timer = [...h.timers.values()].find(t => t.ms === 4500); timer.fn();
+  get('movies').click(); await h.settle();
+  assert.equal(get('toast').hidden, true);
+});
+
+test('stop in either phase, persistent dismissible errors and tokenless sync', async () => {
+  const h = await identificationHarness(false), { get } = h;
+  h.setCatalog({ scanning: false }); await h.poll();
+  assert.equal(get('refresh').disabled, false);
+  for (const phase of ['scanning', 'identifying']) {
+    get('refresh').click(); await h.settle();
+    if (phase === 'identifying') {
+      h.setCatalog({ scanning: false, sync: { id: 2, running: true, phase }, identification: { running: true } }); await h.poll();
+    }
+    get('sync-stop').click(); await h.settle();
+    assert.equal(h.calls.at(-1).path, 'movies/sync-stop');
+    assert.match(get('toast').textContent, /stopped/);
+    assert.equal(get('sync-status').hidden, true);
+  }
+  get('refresh').click(); await h.settle();
+  h.setCatalog({ scanning: false, sync: { id: 3, running: false, phase: 'error', error: 'Sanitized failure' } }); await h.poll();
+  assert.match(get('sync-message').textContent, /Sanitized failure/);
+  assert.equal(get('sync-status').hidden, false);
+  get('sync-dismiss').click();
+  assert.equal(get('sync-status').hidden, true);
+  get('movies').click(); await h.settle();
+  assert.equal(get('sync-status').hidden, true);
+  get('refresh').click(); await h.settle();
+  assert.equal(get('sync-status').hidden, false);
+});
+
+test('sync help is native, collapsed, and separate from the shared status row', () => {
+  const html = fs.readFileSync(`${__dirname}/assets/index.html`, 'utf8');
+  assert.match(html, /<details id="sync-help" hidden><summary>About library sync<\/summary>/);
+  assert.match(html, /Without a TMDB token, sync only scans/);
+  assert.ok(html.indexOf('id="sync-status"') < html.indexOf('id="browser"'));
+  assert.doesNotMatch(html, /Identify missing movies|bulk-identification/);
+});
 
 test('identification workflow: guesses, edits, metadata, posters, filters, removal and polling', async () => {
   const h = await identificationHarness();
@@ -215,7 +305,7 @@ test('identification workflow: guesses, edits, metadata, posters, filters, remov
   for (const query of ['Different', 'Original.Release']) {
     get('filter').value = query; get('filter').emit('input');
     assert.equal(get('entries').children.length, 1);
-    assert.equal(get('entries').children[0].children[1].textContent, h.movie.title);
+    assert.equal(get('entries').children[0].children[0].children[1].textContent, h.movie.title);
   }
   const poll = [...h.timers.values()].find(t => t.ms === 1000);
   assert.ok(poll); await poll.fn();

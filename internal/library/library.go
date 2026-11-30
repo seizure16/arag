@@ -74,19 +74,23 @@ type Listing struct {
 
 // Browser owns one serialized local browsing session.
 type Browser struct {
-	provider MetadataProvider
-	posters  map[string]bool
-	movies   movieState
-	mu       sync.Mutex
-	ctx      context.Context
-	factory  Factory
-	history  History
-	session  *Session
-	entries  []webdav.Entry
-	known    map[string]webdav.Entry
-	ids      map[string]string
-	crumbs   []Crumb
-	cancel   context.CancelFunc
+	syncProgress   SyncProgress
+	syncGeneration uint64
+	syncWatch      func() bool
+	identification identificationState
+	provider       MetadataProvider
+	posters        map[string]bool
+	movies         movieState
+	mu             sync.Mutex
+	ctx            context.Context
+	factory        Factory
+	history        History
+	session        *Session
+	entries        []webdav.Entry
+	known          map[string]webdav.Entry
+	ids            map[string]string
+	crumbs         []Crumb
+	cancel         context.CancelFunc
 }
 
 // New creates a browser whose playback lifetime follows ctx, not HTTP requests.

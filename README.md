@@ -111,7 +111,34 @@ and year if necessary, and choose a search result. Arag fetches authoritative
 movie details before saving the association. The grid then displays its poster,
 title, and release year; the details retain the original filename and add the
 synopsis. Use **Reidentify movie** to correct a match or **Remove association**
-to return to the filename-based card. There is no automatic bulk matching.
+to return to the filename-based card.
+
+Select **Sync library** in Movies after adding or removing remote films. Arag
+first scans WebDAV and, only if the scan succeeds, identifies missing movies.
+Without a configured TMDB token, the same button only refreshes the file catalog.
+For identification, Arag searches using each filename's
+suggested title and year, selects the **first TMDB result**, fetches its details,
+and saves the association. This is a convenience heuristic, not a guarantee:
+check ambiguous titles and use **Reidentify movie** to correct a wrong match.
+Existing identifications, including manual corrections, are never overwritten.
+Files without results remain unidentified and can be searched manually.
+
+The job runs sequentially in the background with compact progress and a
+**Stop** control available during scanning and identification. The first-result
+explanation is available in collapsed sync help instead of a permanent banner.
+A temporary notification summarizes completion; errors stay visible until
+dismissed or another sync starts. Each successful association is saved before
+continuing. If TMDB or local saving fails, the job stops and preserves earlier
+matches; fix the problem and select **Sync library** again to process
+the remaining files. Stopping also preserves completed matches. Files with no
+result are retried on the next run rather than permanently excluded.
+
+Browsing folders or closing a browser tab does not stop the job while Arag is
+running. Starting a new scan, disconnecting, or manually changing an association
+stops the active job so stale results cannot overwrite your changes. The job
+does not resume automatically after restarting Arag. The initial automatic
+catalog scan remains scan-only; only an explicit **Sync library** action chains
+scanning and identification. All saved associations remain available.
 
 Associations are stored with the local catalog, scoped to the server, account,
 source, and relative media path. They survive restarts and rescans while the file

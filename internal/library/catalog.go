@@ -22,13 +22,15 @@ import (
 
 // Catalog is a snapshot of the local Movies collection and background progress.
 type Catalog struct {
-	TMDBConfigured bool   `json:"tmdbConfigured"`
-	Source         string `json:"source"`
-	Scanning       bool   `json:"scanning"`
-	Scanned        int    `json:"scanned"`
-	Error          string `json:"error"`
-	Updated        string `json:"updated"`
-	Entries        []Item `json:"entries"`
+	Sync           SyncProgress           `json:"sync"`
+	Identification IdentificationProgress `json:"identification"`
+	TMDBConfigured bool                   `json:"tmdbConfigured"`
+	Source         string                 `json:"source"`
+	Scanning       bool                   `json:"scanning"`
+	Scanned        int                    `json:"scanned"`
+	Error          string                 `json:"error"`
+	Updated        string                 `json:"updated"`
+	Entries        []Item                 `json:"entries"`
 }
 type movieState struct {
 	metadata                map[string]tmdb.Movie
@@ -80,6 +82,10 @@ func (b *Browser) ConfigureMovies(source, directory string) error {
 }
 
 func (b *Browser) stopMoviesLocked() {
+	b.stopSyncLocked()
+	b.syncProgress = SyncProgress{}
+	b.stopIdentificationLocked()
+	b.identification.progress = IdentificationProgress{}
 	if b.movies.cancel != nil {
 		b.movies.cancel()
 	}
@@ -164,7 +170,7 @@ func (b *Browser) moviesLocked() Catalog {
 			marks[id] = true
 		}
 	}
-	result := Catalog{TMDBConfigured: b.metadataConfiguredLocked(), Source: m.source, Scanning: m.cancel != nil, Scanned: m.scanned, Error: m.problem, Updated: m.updated, Entries: []Item{}}
+	result := Catalog{Sync: b.syncProgress, Identification: b.identification.progress, TMDBConfigured: b.metadataConfiguredLocked(), Source: m.source, Scanning: m.cancel != nil, Scanned: m.scanned, Error: m.problem, Updated: m.updated, Entries: []Item{}}
 	for _, entry := range entries {
 		id := b.movieIDLocked(entry)
 		mark, _ := watched.EntryID(b.session.Scope, entry)
@@ -196,6 +202,11 @@ func (b *Browser) ScanMovies() (Catalog, error) {
 	if b.session == nil {
 		return Catalog{}, errors.New("Connect to a WebDAV server first.")
 	}
+	b.stopSyncLocked()
+	return b.scanMoviesLocked()
+}
+
+func (b *Browser) scanMoviesLocked() (Catalog, error) {
 	m := &b.movies
 	if m.cancel != nil {
 		return b.moviesLocked(), nil
@@ -204,6 +215,7 @@ func (b *Browser) ScanMovies() (Catalog, error) {
 		m.problem = "The Movies source is unavailable. Reconnect and try again."
 		return b.moviesLocked(), nil
 	}
+	b.stopIdentificationLocked()
 	ctx, cancel := context.WithCancel(b.ctx)
 	m.cancel = cancel
 	m.problem = ""
@@ -221,6 +233,17 @@ func safeMovieEntry(root *url.URL, e webdav.Entry) bool {
 	return u != nil && u.Scheme == root.Scheme && strings.EqualFold(u.Host, root.Host) && u.User == nil && u.RawQuery == "" && u.Fragment == "" && !strings.ContainsAny(u.Path, "\\\x00") && strings.HasPrefix(path.Clean(u.Path)+"/", root.Path) && path.Clean(u.Path) == strings.TrimRight(u.Path, "/")
 }
 func (b *Browser) scanMovies(ctx context.Context, reader Reader, root url.URL, generation uint64) {
+	defer func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.movies.generation == generation && ctx.Err() != nil && b.movies.cancel != nil {
+			b.movies.cancel = nil
+			b.movies.progress = nil
+			if b.syncProgress.Running {
+				b.finishSyncLocked("stopped", "")
+			}
+		}
+	}()
 	queue := []*url.URL{&root}
 	seen := map[string]bool{}
 	files := map[string]webdav.Entry{}
@@ -295,6 +318,7 @@ func (b *Browser) scanMovies(ctx context.Context, reader Reader, root url.URL, g
 	if problem != "" {
 		m.problem = problem
 		m.progress = nil
+		b.scanSyncCompleteLocked()
 		return
 	}
 	updated := time.Now().UTC().Format(time.RFC3339)
@@ -312,6 +336,7 @@ func (b *Browser) scanMovies(ctx context.Context, reader Reader, root url.URL, g
 	m.entries = result
 	m.progress = nil
 	m.updated = updated
+	b.scanSyncCompleteLocked()
 }
 func saveMovies(file string, root *url.URL, entries []webdav.Entry, updated string, metadata ...map[string]tmdb.Movie) error {
 	if file == "" {
@@ -330,6 +355,9 @@ func saveMovies(file string, root *url.URL, entries []webdav.Entry, updated stri
 	contents, err := json.Marshal(cache)
 	if err != nil {
 		return err
+	}
+	if len(contents) > 32<<20 {
+		return errors.New("catalog exceeds the local cache size limit")
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 		return err

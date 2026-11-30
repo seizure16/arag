@@ -64,7 +64,35 @@ browser uses same-origin image URLs and retains placeholders for failed images.
 Attribution uses the unmodified TMDB logo embedded with the application and the
 required non-endorsement notice. No token is stored persistently.
 
-There is no browser video playback or automatic bulk identification. Each
+The protected sync endpoint starts an application-owned scan followed by missing
+identification only after a successful scan and catalog save. With no metadata
+token it completes after scanning. A sync snapshot exposes a monotonically
+increasing run ID, running flag, phase, and safe error. Completion hooks chain
+the two existing workers independently of browser polling or request lifetime.
+Stopping invalidates both phases, retaining the previous completed catalog and
+already saved associations. The legacy scan action remains scan-only.
+
+Bulk identification is explicitly started by the user and operates on a snapshot
+of missing associations after a completed scan. A single sequential worker uses
+the application context, not the initiating HTTP request. It searches the guessed
+title and year and resolves the first candidate through the details endpoint.
+Every successful match is validated and atomically persisted before publishing
+progress. Existing associations are checked again before writing and never
+overwritten. Empty results leave a file unidentified; provider and persistence
+errors stop the run with a sanitized message and retain previous matches.
+
+The catalog snapshot exposes running, processed, matched, unmatched, and skipped
+counts along with stopped/error states. The frontend polls while a sync, scan,
+or identification job runs. Compact controls show progress only while active,
+completion notifications are transient and deduplicated by sync ID, and errors
+remain dismissible. First-result guidance lives in collapsed accessible help.
+Explicit stop, manual association changes, scans,
+disconnects, and shutdown invalidate the worker; canceled or stale responses
+cannot publish after a replacement run. The job never starts automatically and
+is not persisted as a resumable queue: a new run considers remaining missing
+associations. Requests are paced sequentially rather than fanned out.
+
+There is no browser video playback. Each
 supported video remains a separate item; indexing is not movie identification.
 Browser tabs share one local session; this API is not a multi-user or LAN-facing
 service.

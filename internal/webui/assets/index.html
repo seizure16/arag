@@ -33,6 +33,8 @@
 </form>
 <p class="footnote">Playback opens in IINA on this Mac. Nothing plays in the browser. Credentials are not saved in this browser.</p>
 </section>
+<div id="sync-status" hidden><span id="sync-message" role="status" aria-live="polite"></span><button id="sync-stop" type="button" hidden>Stop</button><button id="sync-dismiss" type="button" hidden aria-label="Dismiss library sync error">Dismiss</button></div>
+<details id="sync-help" hidden><summary>About library sync</summary><p>Sync scans your library, then identifies missing movies using the first TMDB result. Existing identifications are never overwritten. Correct matches manually in movie details. Without a TMDB token, sync only scans files.</p></details>
 <section id="browser" hidden>
 <button id="parent" type="button" hidden>← Back to parent folder</button>
 <nav id="breadcrumbs" aria-label="Breadcrumb"></nav>

@@ -130,7 +130,7 @@ func (b *Browser) mutableMetadataLocked(id string) (string, error) {
 	}
 	return strings.TrimPrefix(entry.URL.Path, b.movies.root.Path), nil
 }
-func (b *Browser) persistMetadataLocked(key string, movie *tmdb.Movie) (Catalog, error) {
+func (b *Browser) persistMetadataLocked(key string, movie *tmdb.Movie) error {
 	next := map[string]tmdb.Movie{}
 	for k, v := range b.movies.metadata {
 		next[k] = v
@@ -142,15 +142,19 @@ func (b *Browser) persistMetadataLocked(key string, movie *tmdb.Movie) (Catalog,
 	}
 	m := &b.movies
 	if saveMovies(m.file, m.root, m.entries, m.updated, next) != nil {
-		return Catalog{}, ErrMetadataSave
+		return ErrMetadataSave
 	}
 	m.metadata = next
-	return b.moviesLocked(), nil
+	return nil
 }
 
 // IdentifyMovie associates authoritative details after verifying the session and scan generation.
 func (b *Browser) IdentifyMovie(ctx context.Context, id string, tmdbID int) (Catalog, error) {
 	b.mu.Lock()
+	if b.movies.cancel == nil {
+		b.stopSyncLocked()
+	}
+	b.stopIdentificationLocked()
 	key, err := b.mutableMetadataLocked(id)
 	if err != nil {
 		b.mu.Unlock()
@@ -181,18 +185,28 @@ func (b *Browser) IdentifyMovie(ctx context.Context, id string, tmdbID int) (Cat
 	if _, err = b.mutableMetadataLocked(id); err != nil {
 		return Catalog{}, err
 	}
-	return b.persistMetadataLocked(key, &movie)
+	if err := b.persistMetadataLocked(key, &movie); err != nil {
+		return Catalog{}, err
+	}
+	return b.moviesLocked(), nil
 }
 
 // UnidentifyMovie removes a persisted association, including when TMDB is unconfigured.
 func (b *Browser) UnidentifyMovie(id string) (Catalog, error) {
 	b.mu.Lock()
+	if b.movies.cancel == nil {
+		b.stopSyncLocked()
+	}
+	b.stopIdentificationLocked()
 	defer b.mu.Unlock()
 	key, err := b.mutableMetadataLocked(id)
 	if err != nil {
 		return Catalog{}, err
 	}
-	return b.persistMetadataLocked(key, nil)
+	if err := b.persistMetadataLocked(key, nil); err != nil {
+		return Catalog{}, err
+	}
+	return b.moviesLocked(), nil
 }
 
 // Poster proxies only validated paths previously seen in this authenticated session.

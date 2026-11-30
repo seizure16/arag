@@ -40,6 +40,54 @@
     $('credentials').disabled = busy || !state.csrf;
     $('filter').disabled = busy;
     show('loading', busy);
+    updateControls();
+  }
+
+  function updateControls() {
+    const active = libraryActive();
+    $('refresh').disabled = state.busy || (state.section === 'movies' && active);
+    $('sync-stop').disabled = state.busy || !active;
+    show('sync-stop', active);
+    if (state.selected) {
+      $('play').disabled = state.busy || !state.selected.video;
+      $('mark').disabled = state.busy || !state.selected.video;
+    }
+    $('identify').disabled = state.busy || !state.tmdbConfigured;
+  }
+
+  const observedSyncs = new Set(), notifiedSyncs = new Set(), dismissedSyncs = new Set();
+  function libraryActive() {
+    return Boolean(state.catalog?.scanning || state.catalog?.identification?.running || state.catalog?.sync?.running);
+  }
+
+  function renderIdentification() {
+    const value = state.catalog, sync = value?.sync, job = value?.identification;
+    const movie = state.connected && state.section === 'movies';
+    show('sync-help', movie);
+    const active = libraryActive();
+    let message = '';
+    if (active) message = value.scanning || sync?.phase === 'scanning'
+      ? `Scanning · ${value.scanned} folders checked`
+      : `Identifying movies · ${job?.processed || 0} / ${job?.total || 0}`;
+    else if (sync?.phase === 'error' && !dismissedSyncs.has(sync.id)) message = `Library sync failed: ${sync.error || 'Please try again.'}`;
+    else if (!sync?.id && value?.error) message = `Scan error: ${value.error}`;
+    show('sync-status', movie && Boolean(message));
+    text('sync-message', message);
+    show('sync-dismiss', !active && sync?.phase === 'error');
+    updateControls();
+  }
+
+  function observeSync(sync) {
+    if (!sync?.id) return;
+    if (sync.running) observedSyncs.add(sync.id);
+    else if (['completed', 'stopped', 'error'].includes(sync.phase) && !notifiedSyncs.has(sync.id)) {
+      notifiedSyncs.add(sync.id);
+      if (observedSyncs.has(sync.id) && sync.phase !== 'error') {
+        const value = state.catalog, job = value.identification;
+        const summary = `Library sync completed · ${value.entries.length} movies${value.tmdbConfigured ? ` · ${job.identified} identified · ${job.unmatched} unmatched` : ''}`;
+        toast(sync.phase === 'stopped' ? 'Library sync stopped' : summary);
+      }
+    }
   }
 
   async function action(label, work, retry = null) {
@@ -88,6 +136,7 @@
     show('connect', !state.connected);
     show('browser', state.connected && !state.selected);
     show('detail', state.connected && Boolean(state.selected));
+    renderIdentification();
   }
 
   function size(bytes) {
@@ -108,7 +157,8 @@
 
   function renderEntries() {
     if (!state.listing) return;
-    const focused = document.activeElement?.closest('#entries .entry')?.dataset.id;
+    const focusedToggle = document.activeElement?.className === 'quick-watched';
+    const focused = document.activeElement?.closest('#entries .entry')?.dataset.id || (focusedToggle ? document.activeElement.parentElement?.children[0].dataset.id : null);
     const query = $('filter').value.trim().toLocaleLowerCase();
     const entries = state.listing.entries.filter((entry) => `${entry.name} ${entry.metadata?.title || ''}`.toLocaleLowerCase().includes(query) && (state.watched === 'all' || (!entry.directory && entry.watched === (state.watched === 'watched'))));
     const container = $('entries');
@@ -119,17 +169,33 @@
       const button = element('button', `entry${entry.directory ? ' folder' : ''}`);
       button.type = 'button';
       button.dataset.id = entry.id;
+      button.dataset.watched = String(!entry.directory && entry.watched);
       button.title = entry.name;
       button.setAttribute('aria-label', `${entry.name}, ${kind(entry)}${entry.directory ? '' : `, ${size(entry.size)}, ${entry.watched ? 'watched' : 'unwatched'}`}`);
       const art = element('span', 'art');
       art.setAttribute('aria-hidden', 'true');
-      art.append(element('span', 'kind', kind(entry)), element('span', 'glyph', glyph(entry)), element('span', 'badge', !entry.directory && entry.watched ? '✓ Watched' : ''));
+      if (!entry.video) art.append(element('span', 'kind', kind(entry)));
+      art.append(element('span', 'glyph', glyph(entry)), element('span', 'badge', !entry.directory && entry.watched ? '✓ Watched' : ''));
       if (state.section === 'movies') poster(art, entry.metadata);
       button.append(art, element('span', 'entry-name', state.section === 'movies' && entry.metadata ? entry.metadata.title : entry.name), element('span', 'entry-meta', entry.directory ? 'Folder · Open to browse' : `${state.section === 'movies' && entry.metadata?.year ? entry.metadata.year + ' · ' : ''}${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
       button.addEventListener('click', () => open(entry));
-      container.append(button);
+      const card = element('div', 'entry-card');
+      card.append(button);
+      if (entry.video && !entry.directory) {
+        const toggle = element('button', 'quick-watched', entry.watched ? '✓' : '○');
+        toggle.type = 'button';
+        toggle.title = entry.watched ? 'Mark as unwatched' : 'Mark as watched';
+        toggle.setAttribute('aria-label', `${toggle.title}: ${entry.metadata?.title || entry.name}`);
+        toggle.setAttribute('aria-pressed', String(entry.watched));
+        toggle.addEventListener('click', () => setWatched(entry, true));
+        card.append(toggle);
+      }
+      container.append(card);
     }
-    if (focused) [...container.children].find((node) => node.dataset.id === focused)?.focus();
+    if (focused) {
+      const card = [...container.children].find(card => card.children[0].dataset.id === focused);
+      (focusedToggle ? card?.children[1] : card?.children[0])?.focus();
+    }
     text('count', `${state.listing.entries.length} ${state.listing.entries.length === 1 ? 'item' : 'items'} ${state.section === 'movies' ? 'in your library' : 'in this folder'}${query || state.watched !== 'all' ? ` · ${entries.length} shown` : ''}`);
     show('empty', entries.length === 0);
     const filtered = Boolean(query || state.watched !== 'all');
@@ -215,7 +281,7 @@
     const id = state.selected?.id;
     state.selected = null;
     screens();
-    const entry = [...$('entries').children].find((node) => node.dataset.id === id);
+    const entry = [...$('entries').children].map(card => card.children[0]).find((node) => node.dataset.id === id);
     (entry || $('main')).focus();
   }
 
@@ -236,7 +302,12 @@
   function catalog(value) {
     if (!value || typeof value.source !== 'string' || typeof value.scanning !== 'boolean' || !Number.isFinite(value.scanned) || typeof value.error !== 'string' || typeof value.updated !== 'string' || !Array.isArray(value.entries)) throw new Error('The server returned an invalid movie catalog.');
     listing({ name: 'Movies', breadcrumbs: [{ id: '', name: 'Movies' }], entries: value.entries });
-    return value;
+    const job = value.identification || {};
+    const sync = value.sync || {};
+    return { ...value, sync: { id: Number.isFinite(sync.id) ? sync.id : 0, running: sync.running === true, phase: typeof sync.phase === 'string' ? sync.phase : '', error: typeof sync.error === 'string' ? sync.error : '' }, identification: {
+      running: job.running === true, stopped: job.stopped === true, error: typeof job.error === 'string' ? job.error : '',
+      ...Object.fromEntries(['total', 'processed', 'identified', 'unmatched', 'skipped'].map(key => [key, Number.isFinite(job[key]) && job[key] >= 0 ? job[key] : 0]))
+    } };
   }
 
   function sectionUI() {
@@ -246,9 +317,9 @@
       else $(id).removeAttribute('aria-current');
     }
     show('breadcrumbs', !movie);
-    show('movie-status', movie);
+    show('movie-status', false);
     if (movie) show('parent', false);
-    text('refresh', movie ? 'Scan / Refresh library' : 'Refresh');
+    text('refresh', movie ? 'Sync library' : 'Refresh');
     text('filter-label', movie ? 'Filter movies' : 'Filter this folder');
     $('filter').placeholder = movie ? 'Filter movies' : 'Filter this folder';
     $('entries').setAttribute('aria-label', movie ? 'Movies' : 'Folder contents');
@@ -256,6 +327,7 @@
 
   function renderCatalog(value) {
     state.catalog = catalog(value);
+    observeSync(state.catalog.sync);
     if (typeof value.tmdbConfigured === 'boolean') state.tmdbConfigured = value.tmdbConfigured;
     if (state.selected) {
       state.selected = value.entries.find((entry) => entry.id === state.selected.id) || state.selected;
@@ -278,7 +350,7 @@
 
   function schedulePoll() {
     clearTimeout(state.pollTimer);
-    if (!state.connected || state.section !== 'movies' || !state.catalog?.scanning || state.busy || identifying) return;
+    if (!state.connected || state.section !== 'movies' || !(libraryActive()) || state.busy || identifying) return;
     const epoch = state.movieEpoch;
     state.pollTimer = setTimeout(async () => {
       const controller = new AbortController();
@@ -288,7 +360,7 @@
         const value = catalog(await request('movies', undefined, controller.signal));
         if (epoch === state.movieEpoch && !state.busy) renderCatalog(value);
       } catch (error) {
-        if (epoch === state.movieEpoch) text('movie-status', 'Could not refresh scan progress. Retrying… Use Scan / Refresh library to retry manually.');
+        if (epoch === state.movieEpoch) text('sync-message', 'Could not refresh library progress. Retrying…');
       } finally {
         clearTimeout(timeout);
         if (epoch === state.movieEpoch) { state.pollController = null; schedulePoll(); }
@@ -305,18 +377,28 @@
     let value = catalog(await request('movies', undefined, signal));
     if (!current()) return;
     renderCatalog(value);
-    if (!value.updated && !value.scanning && !value.error) {
+    if (!value.updated && !value.scanning && !value.error && !value.sync.id && !value.identification.running) {
       value = catalog(await request('movies/scan', {}, signal));
       if (current()) renderCatalog(value);
     }
   }
 
-  function scanMovies() {
-    action('Starting library scan…', async (signal, current) => {
-      const value = catalog(await request('movies/scan', {}, signal));
-      if (current()) renderCatalog(value);
-    }, scanMovies);
+  function syncLibrary(stop = false) {
+    if (state.section !== 'movies' || state.busy || (!stop && libraryActive())) return;
+    action(stop ? 'Stopping library sync…' : 'Starting library sync…', async (signal, current) => {
+      const value = catalog(await request(stop ? 'movies/sync-stop' : 'movies/sync', {}, signal));
+      if (current()) {
+        if (value.sync.id) observedSyncs.add(value.sync.id);
+        renderCatalog(value);
+      }
+    });
   }
+
+  $('sync-stop').addEventListener('click', () => syncLibrary(true));
+  $('sync-dismiss').addEventListener('click', () => {
+    dismissedSyncs.add(state.catalog?.sync.id);
+    renderIdentification();
+  });
 
   function poster(container, metadata) {
     if (!metadata?.posterPath) return;
@@ -457,7 +539,7 @@
   $('root').addEventListener('click', () => browse(''));
   $('parent').addEventListener('click', goToParent);
   $('movies').addEventListener('click', () => action('Loading movies…', enterMovies));
-  $('refresh').addEventListener('click', () => state.section === 'movies' ? scanMovies() : browse(state.listing.breadcrumbs.at(-1).id));
+  $('refresh').addEventListener('click', () => state.section === 'movies' ? syncLibrary() : browse(state.listing.breadcrumbs.at(-1).id));
   $('back').addEventListener('click', back);
   $('retry').addEventListener('click', () => state.retry?.());
   $('dismiss-error').addEventListener('click', () => { show('error', false); state.retry = null; });
@@ -470,8 +552,7 @@
       if (current()) toast('Opened in IINA');
     }); // Never automatically repeat a playback request.
   });
-  $('mark').addEventListener('click', () => {
-    const entry = state.selected;
+  function setWatched(entry, quick = false) {
     if (!entry) return;
     const watched = !entry.watched;
     action('Updating watch status…', async (signal, current) => {
@@ -479,12 +560,17 @@
       const result = await request(movie ? 'movies/watched' : 'watched', { id: entry.id, watched }, signal);
       const data = movie ? catalog(result) : listing(result);
       if (!current()) return;
-      state.selected = data.entries.find((item) => item.id === entry.id) || null;
+      if (!quick) state.selected = data.entries.find((item) => item.id === entry.id) || null;
       if (movie) renderCatalog(data); else renderListing(data);
-      renderDetail();
+      if (!quick) renderDetail();
+      if (quick) {
+        const card = [...$('entries').children].find(card => card.children[0].dataset.id === entry.id);
+        (card?.children[1] || $('main')).focus();
+      }
       toast(watched ? 'Marked as watched' : 'Marked as unwatched');
     });
-  });
+  }
+  $('mark').addEventListener('click', () => setWatched(state.selected));
   $('disconnect').addEventListener('click', () => {
     action('Disconnecting…', async (signal, current) => {
       const data = await request('disconnect', {}, signal);
@@ -510,14 +596,15 @@
     }
     const directions = { ArrowLeft: -1, h: -1, ArrowRight: 1, l: 1, ArrowUp: -1, k: -1, ArrowDown: 1, j: 1 };
     if (!(event.key in directions)) return;
-    const nodes = [...$('entries').children];
+    const nodes = [...$('entries').children].map(card => card.children[0]);
     if (!nodes.length) return;
-    const index = nodes.indexOf(document.activeElement);
+    const index = nodes.findIndex(node => node === document.activeElement || (node.parentElement && node.parentElement === document.activeElement?.parentElement));
     if (index < 0 && event.target !== $('main') && !event.target.closest('#entries')) return;
     event.preventDefault();
     let step = directions[event.key];
     if (state.view === 'grid' && ['ArrowUp', 'k', 'ArrowDown', 'j'].includes(event.key)) {
-      const columns = nodes.filter((node) => node.offsetTop === nodes[0].offsetTop).length;
+      const cards = [...$('entries').children];
+      const columns = cards.filter((card) => card.offsetTop === cards[0].offsetTop).length;
       step *= Math.max(1, columns);
     }
     nodes[index < 0 ? 0 : Math.max(0, Math.min(nodes.length - 1, index + step))].focus();
