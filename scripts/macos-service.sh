@@ -26,7 +26,7 @@ case "${1:-}" in
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>$label</string>
-<key>ProgramArguments</key><array><string>$binary</string><string>-no-browser</string><string>-port</string><string>8484</string></array>
+<key>ProgramArguments</key><array><string>$binary</string><string>-no-browser</string><string>-port</string><string>8484</string><string>-tmdb-keychain</string></array>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><true/>
 <key>ThrottleInterval</key><integer>30</integer>
@@ -46,6 +46,14 @@ EOF
         ;;
     status) launchctl print "$domain/$label" ;;
     restart) launchctl kickstart -k "$domain/$label" ;;
+    configure-tmdb)
+        echo "Enter your TMDB API Read Access Token at the hidden password prompt."
+        /usr/bin/security add-generic-password -U -a tmdb -s com.arag.tmdb -T /usr/bin/security -w
+        if launchctl print "$domain/$label" >/dev/null 2>&1; then
+            launchctl kickstart -k "$domain/$label"
+        fi
+        echo "TMDB token saved in the macOS keychain."
+        ;;
     uninstall)
         if launchctl print "$domain/$label" >/dev/null 2>&1; then
             launchctl bootout "$domain/$label"
@@ -53,5 +61,5 @@ EOF
         rm -f "$plist" "$directory/arag" "$directory/arag.new"
         echo "Automatic startup removed. Catalog and watched history were preserved."
         ;;
-    *) echo "Usage: sh scripts/macos-service.sh install|status|restart|uninstall" >&2; exit 1 ;;
+    *) echo "Usage: sh scripts/macos-service.sh install|status|restart|configure-tmdb|uninstall" >&2; exit 1 ;;
 esac

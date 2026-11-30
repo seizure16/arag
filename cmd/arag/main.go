@@ -93,6 +93,7 @@ func run(
 	flags.Bool("web", false, "deprecated compatibility alias; the web interface is always used")
 	noBrowser := flags.Bool("no-browser", false, "do not automatically open the web interface")
 	port := flags.Int("port", 0, "local web interface port (0 selects an available port)")
+	tmdbKeychain := flags.Bool("tmdb-keychain", false, "load the TMDB token from the macOS login keychain when no environment token is set")
 	moviesSource := flags.String("movies-source", "films/", "Movies folder relative to the WebDAV root")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: arag [-no-browser] [-port PORT] [-movies-source PATH] [-player PLAYER] [-timeout DURATION] [-version]")
@@ -130,7 +131,15 @@ func run(
 			fmt.Fprintf(stderr, "Warning: watched history is disabled: %s\n", historyErr)
 		}
 	}
-	return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource, getenv("ARAG_TMDB_TOKEN"), *port)
+	token := strings.TrimSpace(getenv("ARAG_TMDB_TOKEN"))
+	if *tmdbKeychain && token == "" {
+		var err error
+		token, err = readTMDBKeychain(ctx, keychainOutput)
+		if err != nil {
+			fmt.Fprintln(stderr, "Warning: TMDB token is unavailable from the macOS keychain. Browsing and playback remain available.")
+		}
+	}
+	return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource, token, *port)
 }
 
 func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history library.History, newClient clientFactory, newPlayer playerFactory, moviesSource, tmdbToken string, port int) error {

@@ -69,9 +69,9 @@ sh scripts/macos-service.sh uninstall
 
 Uninstalling preserves the catalog and watched history. Sleep and shutdown still
 make Arag unavailable. WebDAV credentials must be entered again after a restart.
-The LaunchAgent does not load your shell profile or copy `ARAG_TMDB_TOKEN`; TMDB
-identification requires providing that token separately. Never put secrets in the
-LaunchAgent plist. Service output is discarded rather than written to log files.
+The LaunchAgent does not load your shell profile or copy `ARAG_TMDB_TOKEN`. It
+reads the optional TMDB token from the macOS keychain instead (see below). Never
+put secrets in the LaunchAgent plist. Service output is discarded rather than written to log files.
 For startup troubleshooting, uninstall the service, build a local binary, and run
 it manually with `-no-browser -port 8484` to see startup errors.
 
@@ -89,8 +89,27 @@ go run ./cmd/arag
 unset ARAG_TMDB_TOKEN
 ```
 
+For the macOS background service, save the token in the login keychain:
+
+```bash
+sh scripts/macos-service.sh configure-tmdb
+```
+
+Run this command in your own terminal: the password prompt hides your input.
+Paste the **API Read Access Token**, not the API key. The command saves it under
+service `com.arag.tmdb`, account `tmdb`, and restarts the running service. Updating
+an older installation first requires `sh scripts/macos-service.sh install`.
+The secret is not placed in process arguments, the plist, or a plaintext file.
+macOS may request permission to read the keychain item. Access uses Apple's
+`security` tool; other processes running as your user may also invoke that tool.
+If the keychain is locked or access is denied, Arag starts without TMDB.
+For manual startup, `-tmdb-keychain` enables the same lookup; an explicit
+`ARAG_TMDB_TOKEN` takes precedence. Uninstalling the service preserves this item.
+To remove it, use Keychain Access or run
+`security delete-generic-password -s com.arag.tmdb -a tmdb`, then restart Arag.
+
 Without a token, browsing, playback, and watched status still work. Do not put
-the token in source files or shell history. Arag does not save it; environment
+the token in source files or shell history. The environment-variable method does not save it; environment
 variables are not a secure vault.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
