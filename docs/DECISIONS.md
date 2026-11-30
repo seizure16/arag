@@ -1,3 +1,9 @@
+# Architecture decisions
+
+Earlier records retain their historical wording. ADR 011 supersedes terminal-UI
+and direct connection startup details; shared protocol, security, and persistence
+decisions remain applicable.
+
 # ADR 001: Lazy navigation
 
 ## Context
@@ -53,6 +59,9 @@ players may be added after the MVP.
 ---
 
 # ADR 005: No plain-text secret storage
+
+**Status:** Superseded in part by ADR 011 for UI and credential entry details;
+the shared security and persistence principles remain in force.
 
 ## Context
 
@@ -117,6 +126,9 @@ WebDAV credentials.
 
 # ADR 008: Interactive connection as the default entry point
 
+**Status:** Superseded in part by ADR 011 for UI and credential entry details;
+the shared security and persistence principles remain in force.
+
 ## Context
 
 Requiring WebDAV flags before the TUI starts makes initial use unnecessarily
@@ -139,6 +151,9 @@ never persisted by the form.
 ---
 
 # ADR 009: Local watched-video history
+
+**Status:** Superseded in part by ADR 011 for UI and credential entry details;
+the shared security and persistence principles remain in force.
 
 ## Context
 
@@ -182,3 +197,43 @@ non-blocking process modes. Every launcher passes arguments directly without a
 shell, validates the loopback URL before execution, and must not include stream
 tokens in returned errors. The player contract and authenticated streaming
 proxy remain unchanged.
+
+
+---
+
+# ADR 011: Web interface as the sole UI
+
+## Status
+
+Accepted. Supersedes the terminal presentation and direct CLI connection paths
+in earlier records, including the credential-entry details in ADR 005, the
+startup flow in ADR 008, and terminal controls in ADR 009. Earlier references
+to the TUI in ADR 001 and ADR 006 describe historical context, not a current UI.
+
+## Context
+
+Maintaining two interfaces duplicates presentation and interaction behavior.
+The local web interface already provides browsing, watched state, catalog jobs,
+metadata, and external-player playback while preserving generic WebDAV support.
+
+## Decision
+
+Use the local web interface as the only UI. `arag` starts a loopback-only server
+and opens the browser by default. Supported startup options are `-no-browser`,
+`-movies-source`, `-timeout`, `-player`, and `-version`. `-web` remains accepted
+as a deprecated no-op for compatibility. Remove `-url`, `-user`, and
+`ARAG_PASSWORD`; users enter all WebDAV connection details in the browser form.
+The optional `ARAG_TMDB_TOKEN` metadata setting remains independent.
+
+Keep assets embedded and business logic in Go services rather than rendering.
+Run network requests and long-running work asynchronously with cancellation and
+stale-result protection. Preserve arrow keys alongside `hjkl` and never rely on
+color alone. Keep credentials in memory, protect the local API, sanitize errors,
+and pass only temporary loopback URLs to interchangeable external players.
+
+## Consequences
+
+There is no terminal UI or direct CLI authentication path. Existing watched IDs
+and useful WebDAV, streaming, player, and persistence contracts remain compatible.
+Browser tabs share one local session; this is not a LAN-facing service. The
+browser and IINA must run on the same Mac for MVP playback.

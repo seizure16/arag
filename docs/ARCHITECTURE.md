@@ -4,7 +4,9 @@ The project is divided into distinct responsibilities.
 
 ## Local web interface
 
-`arag -web` runs an alternative interface without replacing the terminal UI.
+`arag` starts the local web interface, the sole UI, and opens the browser by
+default. `-no-browser` prints the address without opening it. `-web` is a
+deprecated compatibility no-op.
 `internal/webui` embeds static HTML, CSS, and JavaScript and exposes a small JSON
 API on an ephemeral IPv4 loopback listener. It checks the exact Host, Origin,
 Fetch Metadata, JSON content type, and a random CSRF token before mutations.
@@ -22,8 +24,8 @@ the browser.
 Playback uses an application-lifetime context independent of the HTTP request.
 Disconnect, replacement playback, and process shutdown stop active streams. A
 failed launch retains the previous stream. `internal/watched.EntryID` preserves
-the existing identifier algorithm across both interfaces. The existing TUI
-continues to manage its own presentation and navigation state.
+the existing identifier algorithm so previously saved watched state remains
+compatible.
 
 ### Movies indexing
 
@@ -107,30 +109,17 @@ service.
 
 ## UI
 
-Bubble Tea V2.
+Embedded HTML, CSS, and JavaScript provide connection forms, grid/list views,
+breadcrumbs, current-folder filtering, details, and keyboard navigation. Arrow
+keys remain available alongside `hjkl`; important information never depends on
+color alone. The browser does not parse WebDAV XML or hold server credentials.
 
-Responsibilities:
-
-- rendering;
-- adaptive terminal styling;
-- WebDAV connection form and preset state;
-- navigation;
-- local filtering of the current directory;
-- keyboard shortcuts and responsive built-in help;
-- loading, confirmation, and error states.
-
-The UI does not know about WebDAV XML.
-
-`View()` only produces a representation of the current state. It does not
-start network requests or contain business logic. Bubble Tea commands execute
-side effects.
-
-The UI requests the terminal background color during initialization. `Update()`
-stores whether that background is light or dark, and `View()` selects the
-corresponding presentation styles without performing terminal I/O. Lip Gloss
-handles ANSI styling, Unicode-aware widths, and responsive panel composition.
-`Update()` also maintains the list viewport offset so long directories retain
-a two-row scroll margin without moving navigation logic into `View()`.
+Rendering only presents state: no network requests, I/O, or business logic.
+Event handlers call the local API asynchronously. Go owns session validation,
+WebDAV access, persistence, and player operations. Long-running scans and metadata
+jobs run asynchronously with cancellation and generation checks so stale work
+cannot overwrite the current session. Loading, empty, progress, and recoverable
+error states keep the interface usable while work is pending.
 
 ---
 
@@ -146,7 +135,8 @@ Responsibilities:
 
 The client returns Go values.
 
-Navigation uses `Depth: 1`. The client never loads the entire remote tree.
+Navigation uses `Depth: 1`. Folder navigation does not load the entire remote tree; an explicit Movies
+catalog scan traverses only its bounded configured source.
 
 ---
 
@@ -157,13 +147,13 @@ Responsibilities:
 - open a URL in an external player;
 - adapt the invocation to the selected player.
 
-The player does not know about Bubble Tea.
+The player does not depend on the web presentation layer.
 
 Player kinds are parsed independently from their platform implementation.
 `auto` resolves to the preferred compatible launcher for the current operating
 system; it currently selects IINA on macOS. Explicit selection and automatic
 resolution use the same registry path. Resolution occurs during session
-creation and never in `View()`.
+creation and never during rendering.
 
 IINA is the first MVP implementation. The package contract and resolver do not
 depend on IINA, allowing VLC or another player to be added without changing the
@@ -213,8 +203,10 @@ Responsibilities:
 - apply default values;
 - validate configuration without performing a network request.
 
-Non-sensitive configuration may be stored in a file. Secrets are never written
-to it in plain text.
+Connection details come from the browser form, not CLI flags or a password
+environment variable. Startup options configure the request timeout, player,
+Movies source, and browser launch. Credentials remain in memory; no connection
+configuration or secrets are persisted.
 
 ---
 
@@ -231,9 +223,9 @@ Each watched video or directory has an independent SHA-256 identifier derived
 from the connection scope, entry type, and normalized entry URL. Directory
 state never propagates to parents or children. Credentials, URL queries,
 fragments, file names, and paths remain absent from the stored data. Existing
-video identifiers retain their original format and remain compatible. The UI
-keeps the loaded identifiers in model state, while a Bubble Tea command
-performs each disk write. `View()` only renders the resulting watched flags.
+video identifiers retain their original format and remain compatible. The library
+loads and persists watched identifiers outside rendering and exposes watched
+flags to the browser through snapshots.
 
 Watched state remains local and never requires `PROPPATCH` or another mutation
 of the WebDAV server. This keeps the feature compatible with read-only and
@@ -241,29 +233,20 @@ standard WebDAV servers.
 
 ## Main flow
 
-1. Without a command-line URL, the UI displays the WebDAV connection form.
-2. The Seedhost preset derives its read-only URL from the username in
-   `Update()`. Custom WebDAV keeps an editable URL.
-3. Submitting the form runs a session factory in a Bubble Tea command.
-4. The factory validates configuration, resolves the selected player, creates
-   the client, and loads the root with `PROPFIND`.
-5. A successful result replaces the connection form with the file browser.
-6. Subsequent navigation commands request only the current directory.
-7. `Update()` incorporates command results and `View()` renders state without
-   performing I/O.
-8. After a file is confirmed, the streaming proxy creates a temporary local
-   URL for the authenticated remote media.
-9. The player opens the temporary local URL without receiving WebDAV
-   credentials.
-10. The temporary endpoint remains available while arag is running and closes
-    when it is replaced or the application exits.
-11. Pressing `w` on a video or directory saves its watched state locally and
-    refreshes the visible marker after the write succeeds.
-12. Pressing `/` searches the entries already present in model state. Search
-    never starts a WebDAV request and is cleared when changing directories.
-13. Pressing `f` filters the same model state by watched status. The status
-    filter remains active across navigation and never starts a WebDAV request.
-
-When a command-line URL is provided, configuration creates the same client and
-player before starting Bubble Tea, preserving a non-interactive entry path for
-advanced users and automation.
+1. `arag` binds the local web server and opens the browser unless `-no-browser`
+   is set. Assets are embedded; no frontend build service or CDN is needed.
+2. The browser displays the connection form. Seedhost derives its URL from the
+   username; Custom WebDAV allows an editable URL.
+3. Submitting calls the local API asynchronously. The backend validates the
+   configuration, resolves the player, creates the client, and requests the root
+   using `PROPFIND`.
+4. A successful connection presents the file browser. Subsequent folder
+   navigation loads only the requested directory. Local filters use loaded data.
+5. Movies scans and metadata jobs publish progress independently of browser
+   polling. Disconnecting or replacing a session cancels obsolete work.
+6. **Play in IINA** creates a temporary authenticated loopback stream and passes
+   only its local URL to the player. A replacement stream or shutdown closes it.
+7. Watched actions persist local identifiers and update visible state without
+   modifying the WebDAV server.
+8. Browser tabs share the process session. Closing a tab does not stop Arag;
+   Ctrl+C shuts down the server and active streaming proxy.

@@ -12,5 +12,5 @@ Describe the user-facing problem and the chosen solution.
 
 ## Screenshots
 
-Add terminal screenshots for visible changes when they help reviewers understand
+Add browser screenshots for visible changes when they help reviewers understand
 the result. Remove credentials and private URLs first.

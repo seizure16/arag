@@ -18,14 +18,10 @@ protocol or parsing behavior.
 
 HTTP Basic.
 
-For the MVP, the password is entered through a masked TUI field. Direct CLI
-startup requests it without echo. In both cases, it remains in memory for the
-session only and does not need to be entered again for every directory or
-video.
-
-The `ARAG_PASSWORD` environment variable can provide the secret in automated
-environments. It must not be displayed, logged, or stored permanently in a
-configuration file.
+The password is entered through a masked field in the browser connection form.
+It remains in memory for the session only and does not need to be entered again
+for every directory or video. Connection details cannot be supplied through CLI
+flags or a password environment variable.
 
 arag does not currently persist configuration or credentials. Optional storage
 in the operating system's secure credential store is planned after the MVP.

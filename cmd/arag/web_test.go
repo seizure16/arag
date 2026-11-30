@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/16ur/arag/internal/app"
 	"github.com/16ur/arag/internal/player"
 	"github.com/16ur/arag/internal/webdav"
 )
@@ -40,15 +39,13 @@ func TestWebModeEndToEnd(t *testing.T) {
 	defer reader.Close()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, []string{"-web", "-no-browser"}, 0, writer, io.Discard, func(key string) string {
+		done <- run(ctx, []string{"-no-browser"}, writer, io.Discard, func(key string) string {
 			if key == "ARAG_TMDB_TOKEN" {
 				return "private-metadata-token"
 			}
 			return ""
-		}, nil, nil, func(c webdav.Config) (directoryReader, error) { return webdav.NewClient(c) }, func(string, string, player.Kind) player.Player { return player.Unavailable{} }, func(context.Context, *app.Model, uintptr, io.Writer) error {
-			t.Error("TUI started in web mode")
-			return nil
-		})
+		}, nil, func(c webdav.Config) (directoryReader, error) { return webdav.NewClient(c) }, func(string, string, player.Kind) player.Player { return player.Unavailable{} })
+
 		writer.Close()
 	}()
 	address := make(chan string, 1)

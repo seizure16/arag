@@ -5,24 +5,24 @@ arag is a WebDAV browser.
 ## Stack
 
 - Go
-- Bubble Tea V2
+- Local web UI with embedded HTML, CSS, and JavaScript
 
 ## Goal
 
-Build a remote file browser.
+Build a remote file browser with the web interface as its sole UI.
 
 ## Product scope
 
 - Compatible with standard WebDAV servers.
 - Seedhost is the first preset, not a client dependency.
 - IINA is the MVP player, but the player must remain interchangeable.
-- Search and persistent history are outside the MVP scope.
+- Current-directory filtering is supported; persistent navigation history is outside the MVP scope.
 
 ## Architecture
 
-UI -> WebDAV
+Web UI -> Library -> WebDAV
 
-UI -> Player -> IINA for the MVP
+Web UI -> Library -> Player -> IINA for the MVP
 
 ## Constraints
 
@@ -30,9 +30,11 @@ Never parse HTML.
 
 Always use WebDAV.
 
-Never start a network request in `View()`.
+Keep rendering free of network requests, I/O, and business logic.
 
-Never perform business logic in `View()`.
+Run network requests, scans, metadata jobs, and player launches asynchronously
+outside rendering. Cancel obsolete work and prevent stale results from replacing
+the current session.
 
 Prefer small functions.
 

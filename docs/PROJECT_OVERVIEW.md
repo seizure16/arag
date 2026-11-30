@@ -1,7 +1,7 @@
 # Project overview
 
 arag is a general-purpose WebDAV browser for exploring remote files from a
-terminal and quickly opening videos in an external player.
+local web interface and quickly opening videos in an external player.
 
 Seedhost is the first provided preset because it is the initial use case. A
 preset supplies provider-appropriate defaults without locking the client to
@@ -11,7 +11,7 @@ that provider. Custom WebDAV configuration remains available at all times.
 
 - Browse files on any compatible WebDAV server.
 - Provide a Seedhost preset, followed by other presets as needed.
-- Build a TUI with Bubble Tea V2.
+- Provide a local web interface as the sole UI, with embedded assets.
 - Open videos in an external player.
 - Use IINA for the MVP without making it an architectural requirement.
 - Provide fluid keyboard navigation with `hjkl` and the arrow keys.
@@ -19,7 +19,7 @@ that provider. Custom WebDAV configuration remains available at all times.
 ## Product principles
 
 - the product must remain usable without Vim knowledge: arrow keys and
-  built-in help are always available;
+  discoverable controls are always available;
 - important information must never be communicated through color alone;
 - errors must explain their cause and, when possible, how to resolve them;
 - directory loading must remain incremental and cancelable;

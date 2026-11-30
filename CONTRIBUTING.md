@@ -28,7 +28,8 @@ make check
 make test-race
 ```
 
-Use `make run` to start the application from source. `make help` lists all
+Use `make run` to start the local web interface from source. Use
+`go run ./cmd/arag -no-browser` to open the printed address manually. `make help` lists all
 available development commands.
 
 ## Design principles
@@ -47,7 +48,9 @@ available development commands.
 - implement provider-specific behavior as presets;
 - always use WebDAV and never parse HTML directory listings;
 - never store or log a secret in plain text;
-- never start network requests or perform business logic in `View()`;
+- keep rendering free of network requests, I/O, and business logic;
+- run network and long-running work asynchronously, cancel obsolete work, and
+  prevent stale results from replacing current session state;
 - accompany new WebDAV parsing behavior with XML tests;
 - keep arrow-key navigation when adding `hjkl` shortcuts;
 - do not communicate information through color alone;
@@ -55,9 +58,12 @@ available development commands.
 
 ## Tests
 
+Node.js is required for frontend behavior tests, but not to build or run Arag.
+
 Add tests at the same level as the changed behavior:
 
-- model tests for TUI state and keyboard interactions;
+- library and HTTP handler tests for session state and API behavior;
+- frontend behavior tests for keyboard interactions (`node --test internal/webui/assets_test.cjs`);
 - rendering tests for responsive or visual behavior;
 - XML and HTTP tests for WebDAV changes;
 - loopback integration tests for streaming changes;
@@ -78,7 +84,7 @@ diagnostics before sharing them.
 Use Conventional Commits with an English subject, for example:
 
 ```text
-feat(tui): add responsive built-in help
+feat(webui): improve keyboard navigation
 fix(webdav): preserve escaped directory paths
 docs: clarify source installation
 ```

@@ -24,7 +24,8 @@ implemented.
 
 1. Update `main` and confirm that the worktree is clean.
 2. Confirm that the CI workflow passes.
-3. Review the roadmap and user-facing documentation.
+3. Review the roadmap and user-facing documentation. Confirm examples launch
+   the web UI by default and do not require the deprecated `-web` flag.
 4. Run the complete local validation:
 
    ```bash
@@ -46,6 +47,11 @@ implemented.
    tar -xzf dist/arag_0.1.0_darwin_arm64.tar.gz -C /tmp
    /tmp/arag_0.1.0_darwin_arm64/arag --version
    ```
+
+Smoke-test the native binary with `-no-browser`: open its printed loopback
+address, connect through the browser form, browse with arrows and `hjkl`, and
+validate playback on macOS with IINA. Stop Arag with Ctrl+C. Also run
+`node --test internal/webui/assets_test.cjs` for frontend behavior coverage.
 
 ## Create the release
 

@@ -1,4 +1,4 @@
-# MVP
+# Web-only MVP
 
 - [x] custom WebDAV URL configuration
 - [x] interactive WebDAV connection screen
@@ -11,18 +11,22 @@
 - [x] arrow-key and `hjkl` navigation
 - [x] return to the parent directory
 - [x] loading, empty, and error states
-- [x] built-in help and discoverable shortcuts
-- [x] layout suitable for small terminals and long names
+- [x] discoverable web controls and keyboard navigation
+- [x] responsive browser layout for long names
 - [x] details panel for the selected file or directory
-- [x] confirmation before opening a video
-- [x] player contract connected to the confirmation flow
+- [x] explicit Play in IINA action in video details
+- [x] player contract connected to the web playback action
 - [x] authenticated loopback streaming proxy with byte-range support
 - [x] validated and testable IINA loopback URL launcher
-- [x] connect confirmed videos to IINA without exposing credentials
+- [x] connect selected videos to IINA without exposing credentials
 - [x] validate playback and seeking with IINA against a real WebDAV server
 - [x] unit tests for the XML parser
 - [x] integration tests with a local fake WebDAV server
 - [x] installation and configuration documentation
+
+- [x] web interface as the sole UI with embedded assets
+- [x] default browser launch and optional `-no-browser` startup
+- [x] background Movies catalog scans and optional TMDB identification
 
 ---
 
@@ -43,7 +47,7 @@
 
 ## Quality criteria
 
-- [x] no network requests or business logic in `View()`
+- [x] no network requests, I/O, or business logic during rendering
 - [x] no secrets in files, logs, or error messages
 - [x] no information communicated through color alone
 - [x] distinct errors for invalid URLs, rejected authentication, unavailable

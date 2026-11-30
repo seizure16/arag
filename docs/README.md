@@ -2,7 +2,7 @@
 
 - [Project overview](PROJECT_OVERVIEW.md): product goals, principles, and scope.
 - [Architecture](ARCHITECTURE.md): package responsibilities and main flows.
-- [Terminal interface](tui.md): screens, controls, states, and accessibility.
+- [Web interface usage](../README.md#run-locally): startup, navigation, and playback.
 - [WebDAV](webdav.md): protocol, authentication, navigation, and timeouts.
 - [Architecture decisions](DECISIONS.md): decisions that constrain future work.
 - [Release process](RELEASING.md): versioning, artifacts, and publication.

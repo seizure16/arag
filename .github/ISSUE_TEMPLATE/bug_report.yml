@@ -29,11 +29,11 @@ body:
       required: true
 
   - type: input
-    id: terminal
+    id: browser
     attributes:
-      label: Terminal
-      description: Name and version of the terminal application.
-      placeholder: "Terminal.app 2.14"
+      label: Browser
+      description: Name and version of the browser used with Arag.
+      placeholder: "Safari 26"
 
   - type: textarea
     id: steps
