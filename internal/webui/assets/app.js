@@ -1,0 +1,335 @@
+'use strict';
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = { csrf: '', connected: false, listing: null, selected: null, preset: 'custom', view: 'grid', watched: 'all', busy: false, serial: 0, retry: null, toastTimer: null };
+  const show = (id, visible) => { $(id).hidden = !visible; };
+  const text = (id, value) => { $(id).textContent = value; };
+
+  function listing(value) {
+    if (!value || typeof value.name !== 'string' || !Array.isArray(value.breadcrumbs) || !Array.isArray(value.entries) || !value.breadcrumbs.length) throw new Error('The server returned an invalid folder listing.');
+    for (const item of value.breadcrumbs) {
+      if (typeof item.id !== 'string' || typeof item.name !== 'string') throw new Error('The server returned invalid breadcrumbs.');
+    }
+    for (const item of value.entries) {
+      if (typeof item.id !== 'string' || typeof item.name !== 'string' || typeof item.directory !== 'boolean' || typeof item.video !== 'boolean' || typeof item.watched !== 'boolean' || !Number.isFinite(item.size) || item.size < 0) throw new Error('The server returned an invalid file entry.');
+    }
+    return value;
+  }
+
+  async function request(path, body, signal) {
+    if (body !== undefined && !state.csrf) throw new Error('Your session is not ready. Reload the page to start a new session.');
+    const response = await fetch(`/api/${path}`, {
+      method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
+      headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Arag-CSRF': state.csrf },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+    let data;
+    try { data = await response.json(); } catch { throw new Error('The server returned an unreadable response. Please try again.'); }
+    if (!response.ok) throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${response.status}).`);
+    if (typeof data?.error === 'string') throw new Error(data.error);
+    return data;
+  }
+
+  function lock(busy) {
+    state.busy = busy;
+    $('main').setAttribute('aria-busy', String(busy));
+    document.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
+    $('credentials').disabled = busy || !state.csrf;
+    $('filter').disabled = busy;
+    show('loading', busy);
+  }
+
+  async function action(label, work, retry = null) {
+    if (state.busy) return;
+    const serial = ++state.serial;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    state.retry = null;
+    show('error', false);
+    text('loading-text', label);
+    lock(true);
+    try {
+      await work(controller.signal, () => serial === state.serial);
+    } catch (error) {
+      if (serial !== state.serial) return;
+      // Connection errors are deliberately generic: a server may echo credentials.
+      text('error-text', label === 'Connecting…' ? 'Could not connect. Check the server URL and credentials, then submit the form again.' : error.name === 'AbortError' ? 'The request timed out. Check your connection and try again.' : error instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : error.message);
+      state.retry = retry;
+      show('retry', Boolean(retry));
+      show('error', true);
+    } finally {
+      clearTimeout(timeout);
+      if (serial === state.serial) {
+        lock(false);
+        if (state.selected) {
+          $('play').disabled = !state.selected.video;
+          $('mark').disabled = !state.selected.video;
+        }
+      }
+    }
+  }
+
+  function toast(message) {
+    clearTimeout(state.toastTimer);
+    text('toast', `✓ ${message}`);
+    show('toast', true);
+    state.toastTimer = setTimeout(() => show('toast', false), 4500);
+  }
+
+  function screens() {
+    show('sidebar', state.connected);
+    show('connect', !state.connected);
+    show('browser', state.connected && !state.selected);
+    show('detail', state.connected && Boolean(state.selected));
+  }
+
+  function size(bytes) {
+    if (bytes === 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    return `${new Intl.NumberFormat('en', { maximumFractionDigits: index ? 1 : 0 }).format(bytes / 1024 ** index)} ${units[index]}`;
+  }
+
+  function kind(entry) { return entry.directory ? 'Folder' : entry.video ? 'Video' : 'File'; }
+  function glyph(entry) { return entry.directory ? '▱' : entry.video ? '▶' : '≡'; }
+  function element(tag, className, value) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (value !== undefined) node.textContent = value;
+    return node;
+  }
+
+  function renderEntries() {
+    if (!state.listing) return;
+    const query = $('filter').value.trim().toLocaleLowerCase();
+    const entries = state.listing.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query) && (state.watched === 'all' || (!entry.directory && entry.watched === (state.watched === 'watched'))));
+    const container = $('entries');
+    container.replaceChildren();
+    container.className = `entries ${state.view}`;
+    for (const entry of entries) {
+      const button = element('button', `entry${entry.directory ? ' folder' : ''}`);
+      button.type = 'button';
+      button.dataset.id = entry.id;
+      button.title = entry.name;
+      button.setAttribute('aria-label', `${entry.name}, ${kind(entry)}${entry.directory ? '' : `, ${size(entry.size)}, ${entry.watched ? 'watched' : 'unwatched'}`}`);
+      const art = element('span', 'art');
+      art.setAttribute('aria-hidden', 'true');
+      art.append(element('span', 'kind', kind(entry)), element('span', 'glyph', glyph(entry)), element('span', 'badge', !entry.directory && entry.watched ? '✓ Watched' : ''));
+      button.append(art, element('span', 'entry-name', entry.name), element('span', 'entry-meta', entry.directory ? 'Folder · Open to browse' : `${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
+      button.addEventListener('click', () => open(entry));
+      container.append(button);
+    }
+    text('count', `${state.listing.entries.length} ${state.listing.entries.length === 1 ? 'item' : 'items'} in this folder${query || state.watched !== 'all' ? ` · ${entries.length} shown` : ''}`);
+    show('empty', entries.length === 0);
+    const filtered = Boolean(query || state.watched !== 'all');
+    text('empty-title', filtered ? 'No matching files' : 'This folder is empty');
+    text('empty-description', filtered ? 'Try another filter. Watched filters show files only, not folders.' : 'Files will appear here when they are added to your server.');
+    show('clear-filter', filtered);
+  }
+
+  function renderListing(value, reset = false) {
+    state.listing = listing(value);
+    state.connected = true;
+    if (reset) { $('filter').value = ''; state.selected = null; }
+    text('folder-title', value.name || 'WebDAV');
+    const parent = value.breadcrumbs.at(-2);
+    show('parent', Boolean(parent));
+    $('parent').title = parent ? `Back to ${parent.name}` : '';
+    $('breadcrumbs').replaceChildren();
+    value.breadcrumbs.forEach((crumb, index) => {
+      if (index) $('breadcrumbs').append(element('span', '', '/'));
+      const button = element('button', '', crumb.name);
+      if (index === value.breadcrumbs.length - 1) button.setAttribute('aria-current', 'location');
+      button.addEventListener('click', () => browse(crumb.id));
+      $('breadcrumbs').append(button);
+    });
+    screens();
+    renderEntries();
+  }
+
+  function browse(id) {
+    action('Loading folder…', async (signal, current) => {
+      const data = listing(await request('browse', { id }, signal));
+      if (!current()) return;
+      renderListing(data, true);
+      $('main').focus();
+    }, () => browse(id));
+  }
+
+  function goToParent() {
+    if (state.busy) return;
+    const parent = state.listing?.breadcrumbs.at(-2);
+    if (parent) browse(parent.id);
+  }
+
+  function open(entry) {
+    if (state.busy) return;
+    if (entry.directory) { browse(entry.id); return; }
+    state.selected = entry;
+    renderDetail();
+    $('main').focus();
+  }
+
+  function renderDetail() {
+    const entry = state.selected;
+    if (!entry) return;
+    screens();
+    text('detail-name', entry.name);
+    text('detail-art', glyph(entry));
+    text('detail-size', size(entry.size));
+    text('detail-type', kind(entry));
+    text('detail-watched', entry.watched ? '✓ Watched' : 'Unwatched');
+    text('mark', entry.watched ? 'Mark as unwatched' : 'Mark as watched');
+    $('mark').setAttribute('aria-pressed', String(entry.watched));
+    $('play').disabled = !entry.video;
+    $('mark').disabled = !entry.video;
+    text('play-note', entry.video ? 'Opens in IINA on this Mac. Nothing plays in the browser.' : 'This file is not recognized as a video. Playback is unavailable.');
+  }
+
+  function back() {
+    if (state.busy) return;
+    const id = state.selected?.id;
+    state.selected = null;
+    screens();
+    const entry = [...$('entries').children].find((node) => node.dataset.id === id);
+    (entry || $('main')).focus();
+  }
+
+  function session() {
+    action('Loading session…', async (signal, current) => {
+      const data = await request('session', undefined, signal);
+      if (!current()) return;
+      if (typeof data?.csrf !== 'string' || !data.csrf || typeof data.connected !== 'boolean') throw new Error('The server returned an invalid session.');
+      const directory = data.connected ? listing(data.directory) : null;
+      state.csrf = data.csrf;
+      state.connected = data.connected;
+      if (directory) renderListing(directory, true);
+      else screens();
+    }, session);
+  }
+
+  let customURL = '';
+  function syncPreset() {
+    const seed = state.preset === 'seedhost';
+    $('url').readOnly = seed;
+    $('url').required = !seed;
+    $('username').required = seed;
+    if (seed) $('url').value = $('username').value.trim() ? `https://mud.seedhost.eu/${encodeURIComponent($('username').value.trim())}/webdav` : '';
+    $('url').placeholder = seed ? 'Enter your Seedhost username below' : 'https://example.com/webdav';
+  }
+  $('username').addEventListener('input', syncPreset);
+  document.querySelectorAll('[data-preset]').forEach((button) => button.addEventListener('click', () => {
+    if (state.preset === 'custom') customURL = $('url').value;
+    state.preset = button.dataset.preset;
+    if (state.preset === 'custom') $('url').value = customURL;
+    document.querySelectorAll('[data-preset]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    syncPreset();
+  }));
+
+  $('connect-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (state.busy || !$('connect-form').reportValidity()) return;
+    let url;
+    try { url = new URL($('url').value); } catch { /* Report invalid URLs below. */ }
+    if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      text('error-text', 'Use an HTTP or HTTPS URL without embedded credentials.'); show('retry', false); show('error', true); return;
+    }
+    action('Connecting…', async (signal, current) => {
+      // No retry closure retains a password; failed connections require resubmission.
+      const pending = request('connect', { preset: state.preset, url: $('url').value.trim(), username: $('username').value, password: $('password').value }, signal);
+      $('password').value = '';
+      const data = listing(await pending);
+      if (!current()) return;
+      renderListing(data, true);
+      text('connection-state', state.preset === 'seedhost' ? 'Connected to Seedhost' : 'Connected to WebDAV');
+      $('main').focus();
+      toast('Connected to your server');
+    });
+  });
+
+  $('filter').addEventListener('input', renderEntries);
+  document.querySelectorAll('[data-watched]').forEach((button) => button.addEventListener('click', () => {
+    state.watched = button.dataset.watched;
+    document.querySelectorAll('[data-watched]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    renderEntries();
+  }));
+  document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
+    state.view = button.dataset.view;
+    document.querySelectorAll('[data-view]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    renderEntries();
+  }));
+  $('clear-filter').addEventListener('click', () => {
+    $('filter').value = '';
+    document.querySelector('[data-watched="all"]').click();
+    $('filter').focus();
+  });
+  $('root').addEventListener('click', () => browse(''));
+  $('parent').addEventListener('click', goToParent);
+  $('refresh').addEventListener('click', () => browse(state.listing.breadcrumbs.at(-1).id));
+  $('back').addEventListener('click', back);
+  $('retry').addEventListener('click', () => state.retry?.());
+  $('dismiss-error').addEventListener('click', () => { show('error', false); state.retry = null; });
+  $('play').addEventListener('click', () => {
+    const entry = state.selected;
+    if (!entry?.video) return;
+    action('Opening IINA…', async (signal, current) => {
+      const data = await request('play', { id: entry.id }, signal);
+      if (data?.ok !== true) throw new Error('Playback could not be confirmed.');
+      if (current()) toast('Opened in IINA');
+    }); // Never automatically repeat a playback request.
+  });
+  $('mark').addEventListener('click', () => {
+    const entry = state.selected;
+    if (!entry) return;
+    const watched = !entry.watched;
+    action('Updating watch status…', async (signal, current) => {
+      const data = listing(await request('watched', { id: entry.id, watched }, signal));
+      if (!current()) return;
+      state.selected = data.entries.find((item) => item.id === entry.id) || null;
+      renderListing(data);
+      renderDetail();
+      toast(watched ? 'Marked as watched' : 'Marked as unwatched');
+    });
+  });
+  $('disconnect').addEventListener('click', () => {
+    action('Disconnecting…', async (signal, current) => {
+      const data = await request('disconnect', {}, signal);
+      if (data?.ok !== true) throw new Error('Disconnection could not be confirmed.');
+      if (!current()) return;
+      state.connected = false; state.listing = null; state.selected = null; state.watched = 'all';
+      $('password').value = ''; $('filter').value = ''; $('entries').replaceChildren(); $('breadcrumbs').replaceChildren();
+      document.querySelectorAll('[data-watched]').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.watched === 'all')));
+      screens(); $('main').focus(); toast('Disconnected');
+    });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.busy || !state.connected || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (state.selected) {
+      if (event.key === 'Escape' || event.key === 'Backspace' || event.key === 'h') { event.preventDefault(); back(); }
+      return;
+    }
+    if (event.key === 'Backspace') {
+      event.preventDefault();
+      goToParent();
+      return;
+    }
+    const directions = { ArrowLeft: -1, h: -1, ArrowRight: 1, l: 1, ArrowUp: -1, k: -1, ArrowDown: 1, j: 1 };
+    if (!(event.key in directions)) return;
+    const nodes = [...$('entries').children];
+    if (!nodes.length) return;
+    const index = nodes.indexOf(document.activeElement);
+    if (index < 0 && event.target !== $('main') && !event.target.closest('#entries')) return;
+    event.preventDefault();
+    let step = directions[event.key];
+    if (state.view === 'grid' && ['ArrowUp', 'k', 'ArrowDown', 'j'].includes(event.key)) {
+      const columns = nodes.filter((node) => node.offsetTop === nodes[0].offsetTop).length;
+      step *= Math.max(1, columns);
+    }
+    nodes[index < 0 ? 0 : Math.max(0, Math.min(nodes.length - 1, index + step))].focus();
+  });
+
+  syncPreset();
+  session();
+})();

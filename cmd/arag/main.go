@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime/debug"
 	"strings"
@@ -16,10 +17,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/16ur/arag/internal/app"
+	"github.com/16ur/arag/internal/library"
 	"github.com/16ur/arag/internal/player"
 	"github.com/16ur/arag/internal/streaming"
 	"github.com/16ur/arag/internal/watched"
 	"github.com/16ur/arag/internal/webdav"
+	"github.com/16ur/arag/internal/webui"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -102,8 +105,10 @@ func run(
 	playerName := flags.String("player", "auto", "video player: auto or iina")
 	timeout := flags.Duration("timeout", 30*time.Second, "maximum duration of a WebDAV request")
 	showVersion := flags.Bool("version", false, "print version and exit")
+	webMode := flags.Bool("web", false, "launch the local web interface instead of the terminal interface")
+	noBrowser := flags.Bool("no-browser", false, "do not automatically open the web interface")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: arag [-url URL] [-user USERNAME] [-player PLAYER] [-timeout DURATION] [-version]")
+		fmt.Fprintln(stderr, "Usage: arag [-web] [-no-browser] [-url URL] [-user USERNAME] [-player PLAYER] [-timeout DURATION] [-version]")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Launches an interactive WebDAV connection screen when no URL is provided.")
 		fmt.Fprintln(stderr, "With -url, the password is entered without echo and is not stored.")
@@ -121,6 +126,15 @@ func run(
 		fmt.Fprintf(stdout, "arag %s\n", applicationVersion())
 		return nil
 	}
+	if *webMode && (strings.TrimSpace(*baseURL) != "" || strings.TrimSpace(*username) != "") {
+		return errors.New("with -web, enter the server URL and username in the browser")
+	}
+	if *noBrowser && !*webMode {
+		return errors.New("-no-browser requires -web")
+	}
+	if *timeout <= 0 {
+		return errors.New("timeout must be positive")
+	}
 	selectedPlayer, err := player.ParseKind(*playerName)
 	if err != nil {
 		return fmt.Errorf("configure video player: %w", err)
@@ -132,6 +146,9 @@ func run(
 		if historyErr != nil {
 			fmt.Fprintf(stderr, "Warning: watched history is disabled: %s\n", historyErr)
 		}
+	}
+	if *webMode {
+		return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer)
 	}
 	if strings.TrimSpace(*baseURL) == "" {
 		model := app.NewConnectionModel(
@@ -170,6 +187,32 @@ func run(
 		return fmt.Errorf("run terminal interface: %w", err)
 	}
 	return nil
+}
+
+func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history app.WatchedHistory, newClient clientFactory, newPlayer playerFactory) error {
+	browser := library.New(ctx, func(requestContext context.Context, config library.Config) (library.Session, error) {
+		client, err := newClient(webdav.Config{BaseURL: strings.TrimSpace(config.URL), Username: config.Username, Password: config.Password, RequestTimeout: timeout})
+		if err != nil {
+			return library.Session{}, err
+		}
+		entries, err := client.ReadDir(requestContext, nil)
+		if err != nil {
+			return library.Session{}, err
+		}
+		return library.Session{Client: client, Player: newPlayer(config.Username, config.Password, kind), Entries: entries, Scope: watchedScope(config.URL, config.Username)}, nil
+	}, history)
+	server, err := webui.New(browser)
+	if err != nil {
+		return fmt.Errorf("start local web interface: %w", err)
+	}
+	defer server.Close()
+	fmt.Fprintf(stdout, "Arag is running at %s\nKeep Arag running during playback. Press Ctrl+C to stop.\n", server.URL())
+	if !noBrowser {
+		if err := exec.CommandContext(ctx, "/usr/bin/open", server.URL()).Run(); err != nil {
+			fmt.Fprintln(stderr, "Could not open the browser. Open the local address above manually.")
+		}
+	}
+	return server.Serve(ctx)
 }
 
 func applicationVersion() string {

@@ -2,6 +2,33 @@
 
 The project is divided into distinct responsibilities.
 
+## Local web interface
+
+`arag -web` runs an alternative interface without replacing the terminal UI.
+`internal/webui` embeds static HTML, CSS, and JavaScript and exposes a small JSON
+API on an ephemeral IPv4 loopback listener. It checks the exact Host, Origin,
+Fetch Metadata, JSON content type, and a random CSRF token before mutations.
+Responses disable caching and enforce a same-origin Content Security Policy.
+Credentials and remote media URLs are never returned by the API. Error messages
+are sanitized instead of forwarding upstream errors that might contain URLs.
+
+`internal/library` coordinates one authenticated session, lazy depth-one
+navigation, opaque item handles, breadcrumbs, manual watched state, and playback.
+Requests are serialized. Failed navigation retains the previous listing; failed
+connection retains the previous session. Only currently listed video handles may
+trigger playback, rather than accepting arbitrary URLs from the browser.
+
+Playback uses an application-lifetime context independent of the HTTP request.
+Disconnect, replacement playback, and process shutdown stop active streams. A
+failed launch retains the previous stream. `internal/watched.EntryID` preserves
+the existing identifier algorithm across both interfaces. The existing TUI
+continues to manage its own presentation and navigation state.
+
+The first web milestone deliberately browses real folders rather than building a
+recursive media catalog. There is no metadata provider, poster lookup, browser
+video playback, CDN, or additional frontend dependency. Browser tabs share one
+local session; this API is not a multi-user or LAN-facing service.
+
 ## UI
 
 Bubble Tea V2.

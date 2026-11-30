@@ -32,6 +32,38 @@ from IINA so that other players can be added later.
 - access to a standard WebDAV server;
 - macOS and IINA for video playback in the MVP.
 
+## Local web interface
+
+Launch the browser interface from the repository:
+
+```bash
+go run ./cmd/arag -web
+```
+
+Or use `arag -web` after installation. The terminal interface remains the
+default. Use `-web -no-browser` to print the local address without opening it.
+The server binds a random port on `127.0.0.1` only. Keep Arag running during
+playback; Ctrl+C stops the server and active streaming proxy.
+
+Enter a custom WebDAV URL and credentials in the connection screen, or select
+Seedhost to use the existing `mud.seedhost.eu/<username>/webdav` preset.
+`-url` and `-user` are not combined with `-web`: connection details are entered
+in the browser instead. Credentials stay in memory and are not saved by Arag.
+The web interface embeds all assets; no frontend dependencies or CDN are needed.
+
+This first web milestone provides folder browsing, grid/list views, a
+current-folder filter, breadcrumbs, file details, manual watched status for
+videos, and **Play in IINA**. Arrow keys and `hjkl` move through entries; Enter
+opens an entry, Backspace returns to the parent, and Escape returns from details.
+Watched identifiers are shared with the terminal interface. Launching IINA does
+not automatically mark a video as watched.
+
+This is not yet an indexed Movies/Series catalog. Posters, TMDB identification,
+automatic episode grouping, and playback-position tracking are not included.
+Files use neutral artwork rather than fabricated movie metadata. The browser
+and IINA must run on the same Mac; remote control from another device is not
+supported. One browsing session is shared by tabs in the same Arag process.
+
 ## Install a release
 
 Each release provides two prebuilt macOS archives:
