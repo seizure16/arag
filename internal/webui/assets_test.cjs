@@ -4,6 +4,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
+test('Sidebar groups username, avatar and accessible icon-only disconnect in one row', () => {
+  const html = fs.readFileSync(`${__dirname}/assets/index.html`, 'utf8');
+  const css = fs.readFileSync(`${__dirname}/assets/style.css`, 'utf8');
+  assert.match(html, /class="sidebar-account">.*id="account-avatar".*id="account-username".*id="disconnect".*<\/button><\/div>/);
+  assert.match(html, /id="disconnect" type="button" aria-label="Disconnect" title="Disconnect"><svg[^>]*aria-hidden="true"/);
+  assert.match(css, /\.sidebar-account\{display:flex;align-items:center/);
+  assert.match(css, /#disconnect\{[^}]*flex:none[^}]*border:0/);
+});
+
 test('Movies lifecycle, polling, detail routes and folder failure recovery', async () => {
   const nodes = new Map();
   const document = {
@@ -27,7 +36,7 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
     closest(selector) { return selector === '#entries .entry' && this.dataset.id ? this : null; }
   }
   const item = { id: 'movie', name: 'Actual filename.mkv', video: true, directory: false, watched: false, size: 12 };
-  const folder = { name: 'Root', breadcrumbs: [{ id: '', name: 'Root' }], entries: [] };
+  const folder = { username: 'élodie', name: 'Root', breadcrumbs: [{ id: '', name: 'Root' }], entries: [] };
   let catalog = { source: 'films/', scanning: false, scanned: 0, error: '', updated: '', entries: [] };
   const calls = [];
   let failBrowse = false;
@@ -71,6 +80,9 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
   const get = (id) => document.getElementById(id);
   assert.deepEqual(calls.slice(0, 3), ['session', 'movies', 'movies/scan']);
   assert.equal(get('folder-title').textContent, 'Movies');
+  assert.equal(get('account-username').textContent, 'élodie');
+  assert.equal(get('account-username').title, 'élodie');
+  assert.equal(get('account-avatar').textContent, 'É');
   assert.equal(get('entries').children[0].children[0].dataset.watched, 'false');
   assert.equal(get('entries').dataset.section, 'movies');
   get('filter').value = 'Actual';

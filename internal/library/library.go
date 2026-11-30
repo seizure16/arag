@@ -30,11 +30,12 @@ type History interface {
 
 // Session holds authenticated dependencies and the initially loaded root.
 type Session struct {
-	Root    *url.URL
-	Client  Reader
-	Player  player.Player
-	Entries []webdav.Entry
-	Scope   string
+	Username string
+	Root     *url.URL
+	Client   Reader
+	Player   player.Player
+	Entries  []webdav.Entry
+	Scope    string
 }
 
 // Config contains credentials for one connection attempt.
@@ -67,6 +68,7 @@ type Crumb struct {
 
 // Listing contains the current directory and its visible ancestors.
 type Listing struct {
+	Username    string  `json:"username"`
 	Name        string  `json:"name"`
 	Breadcrumbs []Crumb `json:"breadcrumbs"`
 	Entries     []Item  `json:"entries"`
@@ -120,6 +122,7 @@ func (b *Browser) Connect(ctx context.Context, config Config) (Listing, error) {
 		return Listing{}, errors.New("Connection service is unavailable.")
 	}
 	b.closeLocked()
+	session.Username = config.Username
 	b.session = &session
 	b.known = make(map[string]webdav.Entry)
 	b.ids = make(map[string]string)
@@ -254,7 +257,7 @@ func (b *Browser) listingLocked() Listing {
 			marks[id] = true
 		}
 	}
-	result := Listing{Name: b.crumbs[len(b.crumbs)-1].Name, Breadcrumbs: append([]Crumb(nil), b.crumbs...), Entries: []Item{}}
+	result := Listing{Username: b.session.Username, Name: b.crumbs[len(b.crumbs)-1].Name, Breadcrumbs: append([]Crumb(nil), b.crumbs...), Entries: []Item{}}
 	for _, e := range b.entries {
 		if e.URL == nil {
 			continue

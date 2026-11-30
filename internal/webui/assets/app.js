@@ -8,6 +8,13 @@
   const show = (id, visible) => { $(id).hidden = !visible; };
   const text = (id, value) => { $(id).textContent = value; };
 
+  function renderAccount(username = '') {
+    const name = username.trim() || 'Anonymous';
+    text('account-username', name);
+    $('account-username').title = name;
+    text('account-avatar', Array.from(name)[0].toLocaleUpperCase());
+  }
+
   function listing(value) {
     if (!value || typeof value.name !== 'string' || !Array.isArray(value.breadcrumbs) || !Array.isArray(value.entries) || !value.breadcrumbs.length) throw new Error('The server returned an invalid folder listing.');
     for (const item of value.breadcrumbs) {
@@ -332,7 +339,7 @@
       state.tmdbConfigured = data.tmdbConfigured === true;
       state.csrf = data.csrf;
       state.connected = data.connected;
-      if (directory) { renderListing(directory, true); await enterMovies(signal, current); }
+      if (directory) { renderAccount(directory.username); renderListing(directory, true); await enterMovies(signal, current); }
       else screens();
     }, session);
   }
@@ -558,9 +565,9 @@
       $('password').value = '';
       const data = listing(await pending);
       if (!current()) return;
+      renderAccount(data.username);
       renderListing(data, true);
       await enterMovies(signal, current);
-      text('connection-state', state.preset === 'seedhost' ? 'Connected to Seedhost' : 'Connected to WebDAV');
       $('main').focus();
       toast('Connected to your server');
     });
@@ -623,6 +630,7 @@
       if (data?.ok !== true) throw new Error('Disconnection could not be confirmed.');
       if (!current()) return;
       state.catalog = null; state.section = 'folders'; state.connected = false; state.listing = null; state.selected = null; state.watched = 'all';
+      renderAccount();
       $('password').value = ''; $('filter').value = ''; $('entries').replaceChildren(); $('breadcrumbs').replaceChildren();
       document.querySelectorAll('[data-watched]').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.watched === 'all')));
       screens(); $('main').focus(); toast('Disconnected');
