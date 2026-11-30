@@ -41,10 +41,33 @@ names, and sizes, not credentials or full server URLs. Cached entries reuse the
 existing watched-ID algorithm. Failed scans do not replace a previous complete
 catalog; manual scanning refreshes additions and removals.
 
-There is no metadata provider, poster lookup, browser video playback, CDN, or
-additional frontend dependency. Each supported video remains a separate item;
-indexing is not movie identification. Browser tabs share one local session; this
-API is not a multi-user or LAN-facing service.
+### Assisted TMDB metadata
+
+`internal/tmdb` implements bounded HTTPS search, detail, and poster requests
+against fixed official origins. Metadata requests use the read access token
+provided through `ARAG_TMDB_TOKEN`; image requests never receive authentication.
+Redirects are rejected, upstream errors are sanitized, and response sizes and
+request lifetimes are bounded. No frontend dependency is added.
+
+The library metadata provider is optional and interchangeable. Identification
+begins with a conservative filename-derived query and user-selected match.
+The backend fetches the selected movie details rather than trusting browser-
+supplied titles or image URLs. The catalog stores validated metadata alongside
+each relative media path, remaining backward compatible with older catalog
+files. Rescans retain associations for unchanged paths. Metadata mutations are
+saved atomically before publication, and stale network results cannot update a
+replaced session or scan generation.
+
+The poster endpoint accepts only validated image paths from session search
+results or saved associations. It is not a general-purpose URL proxy. The
+browser uses same-origin image URLs and retains placeholders for failed images.
+Attribution uses the unmodified TMDB logo embedded with the application and the
+required non-endorsement notice. No token is stored persistently.
+
+There is no browser video playback or automatic bulk identification. Each
+supported video remains a separate item; indexing is not movie identification.
+Browser tabs share one local session; this API is not a multi-user or LAN-facing
+service.
 
 ## UI
 

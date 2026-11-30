@@ -15,20 +15,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/16ur/arag/internal/tmdb"
 	"github.com/16ur/arag/internal/watched"
 	"github.com/16ur/arag/internal/webdav"
 )
 
 // Catalog is a snapshot of the local Movies collection and background progress.
 type Catalog struct {
-	Source   string `json:"source"`
-	Scanning bool   `json:"scanning"`
-	Scanned  int    `json:"scanned"`
-	Error    string `json:"error"`
-	Updated  string `json:"updated"`
-	Entries  []Item `json:"entries"`
+	TMDBConfigured bool   `json:"tmdbConfigured"`
+	Source         string `json:"source"`
+	Scanning       bool   `json:"scanning"`
+	Scanned        int    `json:"scanned"`
+	Error          string `json:"error"`
+	Updated        string `json:"updated"`
+	Entries        []Item `json:"entries"`
 }
 type movieState struct {
+	metadata                map[string]tmdb.Movie
 	source, directory, file string
 	root                    *url.URL
 	entries                 []webdav.Entry
@@ -39,9 +42,10 @@ type movieState struct {
 	generation              uint64
 }
 type cachedMovie struct {
-	Path string `json:"path"`
-	Name string `json:"name"`
-	Size int64  `json:"size"`
+	Metadata *tmdb.Movie `json:"metadata,omitempty"`
+	Path     string      `json:"path"`
+	Name     string      `json:"name"`
+	Size     int64       `json:"size"`
 }
 type cachedCatalog struct {
 	Version int           `json:"version"`
@@ -120,8 +124,12 @@ func (b *Browser) loadMoviesLocked() {
 		m.problem = "Could not load the saved catalog. Scan the library to rebuild it."
 		return
 	}
+	m.metadata = map[string]tmdb.Movie{}
 	entries := []webdav.Entry{}
 	for _, item := range cache.Entries {
+		if item.Metadata != nil && validMetadata(*item.Metadata) {
+			m.metadata[item.Path] = *item.Metadata
+		}
 		if item.Path == "" || path.Clean(item.Path) != item.Path || strings.HasPrefix(item.Path, "/") || item.Path == ".." || strings.HasPrefix(item.Path, "../") || strings.ContainsAny(item.Path, "\\\x00") || item.Size < 0 || !watched.IsVideo(item.Name) {
 			m.problem = "The saved catalog is invalid. Scan the library to rebuild it."
 			return
@@ -156,11 +164,11 @@ func (b *Browser) moviesLocked() Catalog {
 			marks[id] = true
 		}
 	}
-	result := Catalog{Source: m.source, Scanning: m.cancel != nil, Scanned: m.scanned, Error: m.problem, Updated: m.updated, Entries: []Item{}}
+	result := Catalog{TMDBConfigured: b.metadataConfiguredLocked(), Source: m.source, Scanning: m.cancel != nil, Scanned: m.scanned, Error: m.problem, Updated: m.updated, Entries: []Item{}}
 	for _, entry := range entries {
 		id := b.movieIDLocked(entry)
 		mark, _ := watched.EntryID(b.session.Scope, entry)
-		result.Entries = append(result.Entries, Item{ID: id, Name: entry.Name, Video: true, Size: max(0, entry.Size), Watched: marks[mark]})
+		result.Entries = append(result.Entries, Item{Metadata: b.metadataLocked(entry.URL), ID: id, Name: entry.Name, Video: true, Size: max(0, entry.Size), Watched: marks[mark]})
 	}
 	sort.SliceStable(result.Entries, func(i, j int) bool {
 		return strings.ToLower(result.Entries[i].Name) < strings.ToLower(result.Entries[j].Name)
@@ -290,20 +298,34 @@ func (b *Browser) scanMovies(ctx context.Context, reader Reader, root url.URL, g
 		return
 	}
 	updated := time.Now().UTC().Format(time.RFC3339)
-	if err := saveMovies(m.file, &root, result, updated); err != nil {
+	retained := map[string]tmdb.Movie{}
+	for _, entry := range result {
+		key := strings.TrimPrefix(entry.URL.Path, root.Path)
+		if movie, ok := m.metadata[key]; ok {
+			retained[key] = movie
+		}
+	}
+	if err := saveMovies(m.file, &root, result, updated, retained); err != nil {
 		m.problem = "Could not save the catalog locally. The collection is available until disconnect."
 	}
+	m.metadata = retained
 	m.entries = result
 	m.progress = nil
 	m.updated = updated
 }
-func saveMovies(file string, root *url.URL, entries []webdav.Entry, updated string) error {
+func saveMovies(file string, root *url.URL, entries []webdav.Entry, updated string, metadata ...map[string]tmdb.Movie) error {
 	if file == "" {
 		return nil
 	}
 	cache := cachedCatalog{Version: 1, Updated: updated, Entries: []cachedMovie{}}
 	for _, entry := range entries {
-		cache.Entries = append(cache.Entries, cachedMovie{Path: strings.TrimPrefix(entry.URL.Path, root.Path), Name: entry.Name, Size: entry.Size})
+		item := cachedMovie{Path: strings.TrimPrefix(entry.URL.Path, root.Path), Name: entry.Name, Size: entry.Size}
+		if len(metadata) > 0 {
+			if movie, ok := metadata[0][item.Path]; ok {
+				item.Metadata = &movie
+			}
+		}
+		cache.Entries = append(cache.Entries, item)
 	}
 	contents, err := json.Marshal(cache)
 	if err != nil {

@@ -108,7 +108,7 @@ func (s *Server) protect(static http.Handler) http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/", "/index.html", "/style.css", "/app.js":
+		case "/", "/index.html", "/style.css", "/app.js", "/tmdb-logo.svg":
 			static.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
@@ -119,9 +119,26 @@ func (s *Server) protect(static http.Handler) http.Handler {
 type action struct {
 	ID      string `json:"id"`
 	Watched bool   `json:"watched"`
+	Query   string `json:"query"`
+	Year    string `json:"year"`
+	TMDBID  int    `json:"tmdbId"`
 }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/poster" {
+		if r.Method != http.MethodGet {
+			fail(w, 405, "Method not allowed.")
+			return
+		}
+		data, contentType, err := s.browser.Poster(r.Context(), r.URL.Query().Get("path"))
+		if err != nil {
+			fail(w, 400, publicError(err))
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write(data)
+		return
+	}
 	if r.URL.Path == "/api/movies" {
 		if r.Method != http.MethodGet {
 			fail(w, 405, "Method not allowed.")
@@ -141,7 +158,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		listing, connected := s.browser.Snapshot()
-		respond(w, map[string]any{"connected": connected, "csrf": s.token, "directory": listing})
+		respond(w, map[string]any{"connected": connected, "csrf": s.token, "directory": listing, "tmdbConfigured": s.browser.MetadataConfigured()})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -170,6 +187,12 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/movies/search":
+			result, err = s.browser.SearchMovies(r.Context(), input.ID, input.Query, input.Year)
+		case "/api/movies/identify":
+			result, err = s.browser.IdentifyMovie(r.Context(), input.ID, input.TMDBID)
+		case "/api/movies/unidentify":
+			result, err = s.browser.UnidentifyMovie(input.ID)
 		case "/api/movies/scan":
 			result, err = s.browser.ScanMovies()
 		case "/api/movies/play":
@@ -223,6 +246,11 @@ func fail(w http.ResponseWriter, status int, message string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 func publicError(err error) string {
+	for _, safe := range []error{library.ErrMetadataUnavailable, library.ErrMetadataInvalid, library.ErrMetadataScan, library.ErrMetadataStale, library.ErrMetadataSave} {
+		if errors.Is(err, safe) {
+			return safe.Error()
+		}
+	}
 	switch {
 	case errors.Is(err, webdav.ErrAuthentication):
 		return "The server rejected the credentials. Check your username and password."

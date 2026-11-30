@@ -43,11 +43,18 @@
 <div id="empty" class="empty" hidden><span aria-hidden="true">▱</span><h2 id="empty-title">This folder is empty</h2><p id="empty-description">Files will appear here when they are added to your server.</p><button id="clear-filter" hidden>Clear filters</button></div>
 <p class="keyboard-hint">Arrow keys or h j k l to navigate · Enter to open · Backspace to go up</p>
 </section>
-<section id="detail" hidden aria-labelledby="detail-name"><button id="back">← Back to folder</button><div class="detail-layout"><div id="detail-art" class="detail-art" aria-hidden="true"></div><div class="detail-copy"><p class="eyebrow">File details</p><h1 id="detail-name"></h1><dl><dt>Size</dt><dd id="detail-size"></dd><dt>Type</dt><dd id="detail-type"></dd><dt>Watch status</dt><dd id="detail-watched"></dd></dl><div class="detail-actions"><button id="play" class="primary">▶ Play in IINA</button><button id="mark">Mark as watched</button></div><p id="play-note" class="footnote">Opens in IINA on this Mac. Nothing plays in the browser.</p></div></div></section>
+<section id="detail" hidden aria-labelledby="detail-name"><button id="back">← Back to folder</button><div class="detail-layout"><div id="detail-art" class="detail-art" aria-hidden="true"></div><div class="detail-copy"><p class="eyebrow">File details</p><h1 id="detail-name"></h1><p id="detail-year"></p><p id="detail-overview"></p><dl><dt>Filename</dt><dd id="detail-filename"></dd><dt>Size</dt><dd id="detail-size"></dd><dt>Type</dt><dd id="detail-type"></dd><dt>Watch status</dt><dd id="detail-watched"></dd></dl><div class="detail-actions"><button id="play" class="primary">▶ Play in IINA</button><button id="mark">Mark as watched</button></div><div id="identification"><button id="identify">Identify movie</button><button id="unidentify" hidden>Remove association</button><p id="tmdb-note" class="footnote"></p></div><p id="play-note" class="footnote">Opens in IINA on this Mac. Nothing plays in the browser.</p></div></div></section>
 <div id="loading" role="status"><span class="spinner" aria-hidden="true"></span><span id="loading-text">Loading session…</span></div>
 <div id="error" role="alert" hidden><div><strong>Something went wrong</strong><p id="error-text"></p></div><button id="retry">Retry</button><button id="dismiss-error" aria-label="Dismiss error">×</button></div>
 </main>
 </div>
+<dialog id="identify-dialog" aria-labelledby="identify-title">
+<h2 id="identify-title">Identify movie</h2>
+<button id="identify-close" type="button">Close</button>
+<form id="identify-form"><label for="identify-query">Title</label><input id="identify-query" autocomplete="off"><label for="identify-year">Year</label><input id="identify-year" inputmode="numeric" autocomplete="off"><button type="submit">Search</button></form>
+<p id="identify-status" role="status" aria-live="polite"></p><div id="identify-results" aria-label="Movie results"></div>
+</dialog>
+<footer class="credits"><img src="/tmdb-logo.svg" alt="TMDB" width="100"><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p>TMDB provides movie data for noncommercial use. Arag is not affiliated with TMDB.</p></footer>
 <div id="toast" role="status" hidden></div>
 <noscript><p class="empty">Arag needs JavaScript to connect to your WebDAV server.</p></noscript>
 </body>

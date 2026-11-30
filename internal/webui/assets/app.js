@@ -4,6 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const state = { csrf: '', connected: false, listing: null, selected: null, preset: 'custom', view: 'grid', watched: 'all', busy: false, serial: 0, retry: null, toastTimer: null };
   Object.assign(state, { section: 'folders', catalog: null, pollTimer: null, pollController: null, movieEpoch: 0 });
+  let identifying = false, searchController = null, searchEpoch = 0, restoreFocus = null;
   const show = (id, visible) => { $(id).hidden = !visible; };
   const text = (id, value) => { $(id).textContent = value; };
 
@@ -57,6 +58,7 @@
       if (serial !== state.serial) return;
       // Connection errors are deliberately generic: a server may echo credentials.
       text('error-text', label === 'Connecting…' ? 'Could not connect. Check the server URL and credentials, then submit the form again.' : error.name === 'AbortError' ? 'The request timed out. Check your connection and try again.' : error instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : error.message);
+      if (identifying) text('identify-status', $('error-text').textContent);
       state.retry = retry;
       show('retry', Boolean(retry));
       show('error', true);
@@ -68,6 +70,7 @@
         if (state.selected) {
           $('play').disabled = !state.selected.video;
           $('mark').disabled = !state.selected.video;
+          $('identify').disabled = !state.tmdbConfigured;
         }
       }
     }
@@ -107,10 +110,11 @@
     if (!state.listing) return;
     const focused = document.activeElement?.closest('#entries .entry')?.dataset.id;
     const query = $('filter').value.trim().toLocaleLowerCase();
-    const entries = state.listing.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query) && (state.watched === 'all' || (!entry.directory && entry.watched === (state.watched === 'watched'))));
+    const entries = state.listing.entries.filter((entry) => `${entry.name} ${entry.metadata?.title || ''}`.toLocaleLowerCase().includes(query) && (state.watched === 'all' || (!entry.directory && entry.watched === (state.watched === 'watched'))));
     const container = $('entries');
     container.replaceChildren();
     container.className = `entries ${state.view}`;
+    container.dataset.section = state.section;
     for (const entry of entries) {
       const button = element('button', `entry${entry.directory ? ' folder' : ''}`);
       button.type = 'button';
@@ -120,7 +124,8 @@
       const art = element('span', 'art');
       art.setAttribute('aria-hidden', 'true');
       art.append(element('span', 'kind', kind(entry)), element('span', 'glyph', glyph(entry)), element('span', 'badge', !entry.directory && entry.watched ? '✓ Watched' : ''));
-      button.append(art, element('span', 'entry-name', entry.name), element('span', 'entry-meta', entry.directory ? 'Folder · Open to browse' : `${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
+      if (state.section === 'movies') poster(art, entry.metadata);
+      button.append(art, element('span', 'entry-name', state.section === 'movies' && entry.metadata ? entry.metadata.title : entry.name), element('span', 'entry-meta', entry.directory ? 'Folder · Open to browse' : `${state.section === 'movies' && entry.metadata?.year ? entry.metadata.year + ' · ' : ''}${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
       button.addEventListener('click', () => open(entry));
       container.append(button);
     }
@@ -184,8 +189,17 @@
     if (!entry) return;
     screens();
     text('back', state.section === 'movies' ? '← Back to Movies' : '← Back to folder');
-    text('detail-name', entry.name);
+    text('detail-name', entry.metadata?.title || entry.name);
+    text('detail-filename', entry.name);
+    text('detail-year', entry.metadata?.year || '');
+    text('detail-overview', entry.metadata?.overview || '');
+    show('identification', state.section === 'movies');
+    text('identify', entry.metadata ? 'Reidentify movie' : 'Identify movie');
+    $('identify').disabled = state.busy || !state.tmdbConfigured;
+    show('unidentify', Boolean(entry.metadata));
+    text('tmdb-note', state.tmdbConfigured ? '' : 'Movie identification is unavailable. Set ARAG_TMDB_TOKEN in the server environment and restart Arag.');
     text('detail-art', glyph(entry));
+    poster($('detail-art'), entry.metadata);
     text('detail-size', size(entry.size));
     text('detail-type', kind(entry));
     text('detail-watched', entry.watched ? '✓ Watched' : 'Unwatched');
@@ -211,6 +225,7 @@
       if (!current()) return;
       if (typeof data?.csrf !== 'string' || !data.csrf || typeof data.connected !== 'boolean') throw new Error('The server returned an invalid session.');
       const directory = data.connected ? listing(data.directory) : null;
+      state.tmdbConfigured = data.tmdbConfigured === true;
       state.csrf = data.csrf;
       state.connected = data.connected;
       if (directory) { renderListing(directory, true); await enterMovies(signal, current); }
@@ -241,6 +256,11 @@
 
   function renderCatalog(value) {
     state.catalog = catalog(value);
+    if (typeof value.tmdbConfigured === 'boolean') state.tmdbConfigured = value.tmdbConfigured;
+    if (state.selected) {
+      state.selected = value.entries.find((entry) => entry.id === state.selected.id) || state.selected;
+      renderDetail();
+    }
     state.listing = { entries: value.entries.filter((entry) => entry.video && !entry.directory) };
     sectionUI();
     text('folder-title', 'Movies');
@@ -258,7 +278,7 @@
 
   function schedulePoll() {
     clearTimeout(state.pollTimer);
-    if (!state.connected || state.section !== 'movies' || !state.catalog?.scanning || state.busy) return;
+    if (!state.connected || state.section !== 'movies' || !state.catalog?.scanning || state.busy || identifying) return;
     const epoch = state.movieEpoch;
     state.pollTimer = setTimeout(async () => {
       const controller = new AbortController();
@@ -297,6 +317,86 @@
       if (current()) renderCatalog(value);
     }, scanMovies);
   }
+
+  function poster(container, metadata) {
+    if (!metadata?.posterPath) return;
+    const image = element('img', 'poster');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.src = `/api/poster?path=${encodeURIComponent(metadata.posterPath)}`;
+    image.addEventListener('error', () => { image.hidden = true; });
+    container.append(image);
+  }
+
+  function closeIdentification() {
+    identifying = false;
+    searchEpoch++;
+    searchController?.abort();
+    $('identify-dialog').close();
+    restoreFocus?.focus();
+    schedulePoll();
+  }
+
+  async function searchMovies(initial = false) {
+    searchController?.abort();
+    const epoch = ++searchEpoch;
+    const controller = new AbortController();
+    searchController = controller;
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    $('identify-results').replaceChildren();
+    text('identify-status', 'Searching movies…');
+    const body = { id: state.selected.id };
+    if (!initial) { body.query = $('identify-query').value.trim(); body.year = $('identify-year').value.trim(); }
+    try {
+      const data = await request('movies/search', body, controller.signal);
+      if (epoch !== searchEpoch || !identifying) return;
+      if (typeof data.query !== 'string' || typeof data.year !== 'string' || !Array.isArray(data.results)) throw new Error('The server returned invalid search results.');
+      if (initial) { $('identify-query').value = data.query; $('identify-year').value = data.year; }
+      text('identify-status', data.results.length ? 'Select a movie to associate with this file.' : 'No movies found. Try another title or year.');
+      for (const movie of data.results) {
+        if (!Number.isInteger(movie.id) || typeof movie.title !== 'string') continue;
+        const button = element('button', 'movie-result');
+        button.type = 'button';
+        const art = element('span', 'result-art', '▶');
+        poster(art, movie);
+        button.append(art, element('span', '', `${movie.title} (${movie.year || 'Year unknown'})`));
+        button.addEventListener('click', () => associate('identify', movie.id));
+        $('identify-results').append(button);
+      }
+    } catch (error) {
+      if (epoch === searchEpoch && identifying) text('identify-status', error.name === 'AbortError' ? 'Search timed out. Please try again.' : error.message);
+    } finally { clearTimeout(timeout); }
+  }
+
+  function associate(endpoint, tmdbId) {
+    const id = state.selected.id;
+    action('Updating movie identification…', async (signal, current) => {
+      const value = catalog(await request(`movies/${endpoint}`, { id, ...(tmdbId === undefined ? {} : { tmdbId }) }, signal));
+      if (!current()) return;
+      renderCatalog(value);
+      if (identifying) closeIdentification();
+      renderDetail();
+    });
+  }
+
+  $('identify').addEventListener('click', () => {
+    if (state.busy || !state.selected || !state.tmdbConfigured) return;
+    stopPolling();
+    identifying = true;
+    restoreFocus = document.activeElement;
+    $('identify-query').value = '';
+    $('identify-year').value = '';
+    $('identify-dialog').showModal();
+    $('identify-query').focus();
+    searchMovies(true);
+  });
+  $('identify-close').addEventListener('click', () => { if (!state.busy) closeIdentification(); });
+  $('identify-dialog').addEventListener('cancel', (event) => { event.preventDefault(); if (!state.busy) closeIdentification(); });
+  $('identify-form').addEventListener('submit', (event) => { event.preventDefault(); if (!state.busy) searchMovies(); });
+  for (const id of ['identify-query', 'identify-year']) $(id).addEventListener('input', () => {
+    searchEpoch++; searchController?.abort(); $('identify-results').replaceChildren(); text('identify-status', 'Select Search to find movies.');
+  });
+  $('unidentify').addEventListener('click', () => associate('unidentify'));
 
   let customURL = '';
   function syncPreset() {
@@ -398,7 +498,7 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.busy || !state.connected || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (identifying || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.busy || !state.connected || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     if (state.selected) {
       if (event.key === 'Escape' || event.key === 'Backspace' || event.key === 'h') { event.preventDefault(); back(); }
       return;

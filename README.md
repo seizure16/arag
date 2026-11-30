@@ -85,8 +85,47 @@ videos to keep unexpectedly large trees bounded.
 
 Each video file is a separate catalog entry; alternate versions, extras, and
 sample videos are not automatically grouped or identified yet.
-Posters, TMDB identification, automatic episode grouping, and playback-position
-tracking are not included.
+### Assisted movie identification
+
+Movie identification is optional. Set `ARAG_TMDB_TOKEN` to your TMDB **API Read
+Access Token** before starting web mode. Use the read access token, not the
+shorter API key. Arag sends it as a bearer header from Go, never to the frontend
+or poster host. It is not written to Arag configuration, catalog files, or logs.
+Avoid placing the token in command history, source files, or shell profiles.
+For an interactive shell:
+
+```bash
+read -r -s ARAG_TMDB_TOKEN
+export ARAG_TMDB_TOKEN
+go run ./cmd/arag -web
+unset ARAG_TMDB_TOKEN
+```
+
+Enter the token at the hidden input prompt after the first command. An
+environment variable is not a secure vault: it remains available to the running
+process and may be inherited by its children. No persistent token storage is
+implemented in this milestone.
+
+Open a video in **Movies**, select **Identify movie**, edit the suggested title
+and year if necessary, and choose a search result. Arag fetches authoritative
+movie details before saving the association. The grid then displays its poster,
+title, and release year; the details retain the original filename and add the
+synopsis. Use **Reidentify movie** to correct a match or **Remove association**
+to return to the filename-based card. There is no automatic bulk matching.
+
+Associations are stored with the local catalog, scoped to the server, account,
+source, and relative media path. They survive restarts and rescans while the file
+keeps that path. Finish the library scan before changing identification.
+Search queries and selected movie IDs are sent to TMDB, not WebDAV credentials
+or video content. Posters are fetched through the local backend from TMDB's
+image service. Missing images retain the neutral card fallback.
+
+TMDB metadata uses English (`en-US`) in this release. TMDB's developer API is
+for noncommercial use under its terms; commercial use requires appropriate
+licensing. The official logo and attribution notice appear in the interface.
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Automatic episode grouping and playback-position tracking are not included.
 Files use neutral artwork rather than fabricated movie metadata. The browser
 and IINA must run on the same Mac; remote control from another device is not
 supported. One browsing session is shared by tabs in the same Arag process.

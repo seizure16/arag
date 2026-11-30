@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/16ur/arag/internal/player"
+	"github.com/16ur/arag/internal/tmdb"
 	"github.com/16ur/arag/internal/watched"
 	"github.com/16ur/arag/internal/webdav"
 )
@@ -49,12 +50,13 @@ type Factory func(context.Context, Config) (Session, error)
 
 // Item is a safe browser representation; remote URLs never cross this boundary.
 type Item struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Directory bool   `json:"directory"`
-	Video     bool   `json:"video"`
-	Size      int64  `json:"size"`
-	Watched   bool   `json:"watched"`
+	Metadata  *tmdb.Movie `json:"metadata,omitempty"`
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	Directory bool        `json:"directory"`
+	Video     bool        `json:"video"`
+	Size      int64       `json:"size"`
+	Watched   bool        `json:"watched"`
 }
 
 // Crumb describes an ancestor that can be revisited.
@@ -72,17 +74,19 @@ type Listing struct {
 
 // Browser owns one serialized local browsing session.
 type Browser struct {
-	movies  movieState
-	mu      sync.Mutex
-	ctx     context.Context
-	factory Factory
-	history History
-	session *Session
-	entries []webdav.Entry
-	known   map[string]webdav.Entry
-	ids     map[string]string
-	crumbs  []Crumb
-	cancel  context.CancelFunc
+	provider MetadataProvider
+	posters  map[string]bool
+	movies   movieState
+	mu       sync.Mutex
+	ctx      context.Context
+	factory  Factory
+	history  History
+	session  *Session
+	entries  []webdav.Entry
+	known    map[string]webdav.Entry
+	ids      map[string]string
+	crumbs   []Crumb
+	cancel   context.CancelFunc
 }
 
 // New creates a browser whose playback lifetime follows ctx, not HTTP requests.
@@ -213,6 +217,7 @@ func (b *Browser) SetWatched(id string, value bool) (Listing, error) {
 func (b *Browser) Close() { b.mu.Lock(); defer b.mu.Unlock(); b.closeLocked() }
 func (b *Browser) closeLocked() {
 	b.stopMoviesLocked()
+	b.posters = nil
 	if b.cancel != nil {
 		b.cancel()
 		b.cancel = nil

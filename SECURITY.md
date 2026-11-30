@@ -3,6 +3,14 @@
 arag handles WebDAV credentials and creates temporary local media streams.
 Security reports must therefore avoid public disclosure of sensitive details.
 
+Optional TMDB access uses `ARAG_TMDB_TOKEN` from the process environment. Arag
+does not persist or return this token to the browser. Do not include it in shell
+history, source control, screenshots, diagnostics, or issue reports. Environment
+variables are not a credential vault and may be visible to local process tools
+or inherited child processes. Searches send the requested title and year to TMDB;
+selected associations and non-sensitive metadata are cached locally. Poster
+requests use the fixed TMDB image origin without authentication.
+
 ## Reporting a vulnerability
 
 Do not open a public issue for a suspected vulnerability.

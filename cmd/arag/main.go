@@ -21,6 +21,7 @@ import (
 	"github.com/16ur/arag/internal/library"
 	"github.com/16ur/arag/internal/player"
 	"github.com/16ur/arag/internal/streaming"
+	"github.com/16ur/arag/internal/tmdb"
 	"github.com/16ur/arag/internal/watched"
 	"github.com/16ur/arag/internal/webdav"
 	"github.com/16ur/arag/internal/webui"
@@ -153,7 +154,7 @@ func run(
 		}
 	}
 	if *webMode {
-		return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource)
+		return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource, getenv("ARAG_TMDB_TOKEN"))
 	}
 	if strings.TrimSpace(*baseURL) == "" {
 		model := app.NewConnectionModel(
@@ -194,7 +195,7 @@ func run(
 	return nil
 }
 
-func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history app.WatchedHistory, newClient clientFactory, newPlayer playerFactory, moviesSource string) error {
+func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history app.WatchedHistory, newClient clientFactory, newPlayer playerFactory, moviesSource, tmdbToken string) error {
 	browser := library.New(ctx, func(requestContext context.Context, config library.Config) (library.Session, error) {
 		client, err := newClient(webdav.Config{BaseURL: strings.TrimSpace(config.URL), Username: config.Username, Password: config.Password, RequestTimeout: timeout})
 		if err != nil {
@@ -219,6 +220,7 @@ func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeo
 	if err := browser.ConfigureMovies(moviesSource, filepath.Join(configurationDirectory, "arag", "catalog")); err != nil {
 		return err
 	}
+	browser.ConfigureMetadata(tmdb.New(tmdbToken))
 	server, err := webui.New(browser)
 	if err != nil {
 		return fmt.Errorf("start local web interface: %w", err)
