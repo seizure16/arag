@@ -3,7 +3,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { csrf: '', connected: false, listing: null, selected: null, preset: 'custom', view: 'grid', watched: 'all', busy: false, serial: 0, retry: null, toastTimer: null };
-  Object.assign(state, { section: 'folders', catalog: null, pollTimer: null, pollController: null, movieEpoch: 0 });
+  Object.assign(state, { section: 'folders', catalog: null, pollTimer: null, pollController: null, movieEpoch: 0, movieSort: 'title' });
   let identifying = false, searchController = null, searchEpoch = 0, restoreFocus = null;
   const show = (id, visible) => { $(id).hidden = !visible; };
   const text = (id, value) => { $(id).textContent = value; };
@@ -46,6 +46,7 @@
     document.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
     $('credentials').disabled = busy || !state.csrf;
     $('filter').disabled = busy;
+    $('movie-sort').disabled = busy;
     show('loading', busy);
     updateControls();
   }
@@ -171,12 +172,43 @@
     return node;
   }
 
+  const movieCollator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+
+  function movieSortValue(entry, sort) {
+    const metadata = entry.metadata;
+    if (sort === 'year') return /^\d{4}$/.test(metadata?.year || '') && Number(metadata.year) > 0 ? Number(metadata.year) : null;
+    if (sort === 'rating') return Number.isFinite(metadata?.voteAverage) && metadata.voteAverage >= 0 && metadata.voteAverage <= 10 && metadata.voteCount > 0 ? metadata.voteAverage : null;
+    return metadata?.title?.trim() || entry.name;
+  }
+
+  function compareMovies(a, b) {
+    const sort = state.movieSort;
+    const left = movieSortValue(a, sort), right = movieSortValue(b, sort);
+    if (left === null && right !== null) return 1;
+    if (right === null && left !== null) return -1;
+    const order = left === null ? 0 : sort === 'year' || sort === 'rating' ? right - left : movieCollator.compare(left, right);
+    return order || movieCollator.compare(movieSortValue(a, 'title'), movieSortValue(b, 'title')) || movieCollator.compare(a.name, b.name) || movieCollator.compare(a.id, b.id);
+  }
+
+  function movieHighlights(metadata) {
+    const parts = [];
+    if (Number.isFinite(metadata?.voteAverage) && metadata.voteAverage >= 0 && metadata.voteAverage <= 10 && Number.isFinite(metadata.voteCount) && metadata.voteCount > 0) {
+      parts.push({ className: 'movie-rating', text: `★ ${new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(metadata.voteAverage)}`, label: `TMDB rating: ${metadata.voteAverage} out of 10` });
+    }
+    if (Number.isInteger(metadata?.runtime) && metadata.runtime > 0) {
+      const hours = Math.floor(metadata.runtime / 60), minutes = metadata.runtime % 60;
+      parts.push({ className: 'movie-runtime', text: [hours ? `${hours}h` : '', minutes ? `${minutes}m` : ''].filter(Boolean).join(' '), label: `Runtime: ${metadata.runtime} minutes` });
+    }
+    return parts;
+  }
+
   function renderEntries() {
     if (!state.listing) return;
     const focusedToggle = document.activeElement?.className === 'quick-watched';
     const focused = document.activeElement?.closest('#entries .entry')?.dataset.id || (focusedToggle ? document.activeElement.parentElement?.children[0].dataset.id : null);
     const query = $('filter').value.trim().toLocaleLowerCase();
     const entries = state.listing.entries.filter((entry) => `${entry.name} ${entry.metadata?.title || ''}`.toLocaleLowerCase().includes(query) && (state.watched === 'all' || (!entry.directory && entry.watched === (state.watched === 'watched'))));
+    if (state.section === 'movies') entries.sort(compareMovies);
     const container = $('entries');
     container.replaceChildren();
     container.className = `entries ${state.view}`;
@@ -187,18 +219,38 @@
       button.dataset.id = entry.id;
       button.dataset.watched = String(!entry.directory && entry.watched);
       button.title = entry.name;
-      button.setAttribute('aria-label', `${entry.name}, ${kind(entry)}${entry.directory ? '' : `, ${size(entry.size)}, ${entry.watched ? 'watched' : 'unwatched'}`}`);
+      const entryLabel = `${entry.name}, ${kind(entry)}${entry.directory ? '' : `, ${size(entry.size)}, ${entry.watched ? 'watched' : 'unwatched'}`}`;
+      button.setAttribute('aria-label', entryLabel);
       const art = element('span', 'art');
       art.setAttribute('aria-hidden', 'true');
       if (!entry.video) art.append(element('span', 'kind', kind(entry)));
       art.append(element('span', 'glyph', glyph(entry)), element('span', 'badge', !entry.directory && entry.watched ? '✓ Watched' : ''));
       if (state.section === 'movies') poster(art, entry.metadata);
-      button.append(art, element('span', 'entry-name', state.section === 'movies' && entry.metadata ? entry.metadata.title : entry.name), element('span', 'entry-meta', entry.directory ? 'Folder · Open to browse' : `${state.section === 'movies' && entry.metadata?.year ? entry.metadata.year + ' · ' : ''}${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
+      button.append(art, element('span', 'entry-name', state.section === 'movies' && entry.metadata ? entry.metadata.title : entry.name));
+      if (state.section === 'movies' && state.view === 'grid') {
+        const parts = movieHighlights(entry.metadata);
+        if (parts.length) {
+          const highlights = element('span', 'movie-highlights');
+          parts.forEach((part, index) => {
+            if (index) highlights.append(element('span', 'movie-separator', ' · '));
+            highlights.append(element('span', part.className, part.text));
+          });
+          button.append(highlights);
+          button.setAttribute('aria-label', `${entryLabel}, ${parts.map(part => part.label).join(', ')}`);
+        }
+      }
+      button.append(element('span', 'entry-meta', entry.directory ? 'Folder · Open to browse' : `${state.section === 'movies' && entry.metadata?.year ? entry.metadata.year + ' · ' : ''}${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
       button.addEventListener('click', () => open(entry));
       const card = element('div', 'entry-card');
       card.append(button);
       if (entry.video && !entry.directory) {
-        const toggle = element('button', 'quick-watched', entry.watched ? '✓' : '○');
+        const toggle = element('button', 'quick-watched');
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        for (const [name, value] of Object.entries({ viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) icon.setAttribute(name, value);
+        const check = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        check.setAttribute('d', 'm5 12 4 4L19 6');
+        icon.append(check);
+        toggle.append(icon);
         toggle.type = 'button';
         toggle.title = entry.watched ? 'Mark as unwatched' : 'Mark as watched';
         toggle.setAttribute('aria-label', `${toggle.title}: ${entry.metadata?.title || entry.name}`);
@@ -357,6 +409,8 @@
 
   function sectionUI() {
     const movie = state.section === 'movies';
+    show('movie-sort-control', movie);
+    $('movie-sort').value = state.movieSort;
     for (const id of ['movies', 'root']) {
       if ((id === 'movies') === movie) $(id).setAttribute('aria-current', 'page');
       else $(id).removeAttribute('aria-current');
@@ -574,6 +628,12 @@
   });
 
   $('filter').addEventListener('input', renderEntries);
+  $('movie-sort').addEventListener('change', () => {
+    const sort = $('movie-sort').value;
+    if (!['title', 'year', 'rating'].includes(sort)) return;
+    state.movieSort = sort;
+    renderEntries();
+  });
   document.querySelectorAll('[data-watched]').forEach((button) => button.addEventListener('click', () => {
     state.watched = button.dataset.watched;
     document.querySelectorAll('[data-watched]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));

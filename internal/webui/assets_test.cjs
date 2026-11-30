@@ -19,6 +19,7 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
     activeElement: null,
     getElementById(id) { if (!nodes.has(id)) nodes.set(id, new Node(id)); return nodes.get(id); },
     createElement() { return new Node(); },
+    createElementNS() { return new Node(); },
     querySelectorAll() { return []; },
     addEventListener() {}
   };
@@ -173,6 +174,57 @@ test('Movie grid adds five and six columns on desktop without changing folder gr
 });
 
 // A small DOM model keeps all requests local and exposes dialog lifecycle events.
+test('Movies sorts locally by title, descending year and descending TMDB rating', async () => {
+  const h = await identificationHarness();
+  const entries = [
+    { ...h.item, id: 'z', name: 'Zulu.mkv' },
+    { ...h.item, id: 'b', name: 'B.mkv', metadata: { title: 'Bravo', year: '2020', genres: ['Drama', 'Action'], voteAverage: 9, voteCount: 0 } },
+    { ...h.item, id: 'a', name: 'A.mkv', watched: true, metadata: { title: 'Alpha', year: '2020', genres: ['Drama'], voteAverage: 8, voteCount: 10 } },
+    { ...h.item, id: 'c', name: 'C.mkv', metadata: { title: 'Charlie', year: '2024', genres: ['Action'], voteAverage: 6, voteCount: 20 } },
+    { ...h.item, id: 'd', name: 'D.mkv', metadata: { title: 'Delta', year: '', genres: [], voteAverage: 0, voteCount: 1 } }
+  ];
+  h.setCatalog({ entries }); await h.poll();
+  h.get('back').click();
+  const ids = () => Array.from(h.get('entries').children, card => card.children[0].dataset.id);
+  const sort = value => { h.get('movie-sort').value = value; h.get('movie-sort').emit('change'); };
+  assert.equal(h.get('movie-sort-control').hidden, false);
+  assert.deepEqual(ids(), ['a', 'b', 'c', 'd', 'z']);
+  const requests = h.calls.length;
+  sort('year'); assert.deepEqual(ids(), ['c', 'a', 'b', 'd', 'z']);
+  sort('rating'); assert.deepEqual(ids(), ['a', 'c', 'd', 'b', 'z']);
+  assert.equal(h.calls.length, requests, 'sorting does not make requests');
+  h.get('filter').value = 'Bravo'; h.get('filter').emit('input');
+  assert.deepEqual(ids(), ['b']);
+  h.get('filter').value = ''; h.get('filter').emit('input');
+  h.setCatalog({ entries }); await h.poll();
+  assert.equal(h.get('movie-sort').value, 'rating');
+  assert.deepEqual(ids(), ['a', 'c', 'd', 'b', 'z']);
+  assert.deepEqual(entries.map(entry => entry.id), ['z', 'b', 'a', 'c', 'd'], 'source order is not mutated');
+});
+
+test('Movie grid highlights show valid ratings and compact runtimes between title and file metadata', async () => {
+  const h = await identificationHarness();
+  const cases = [
+    [{ voteAverage: 7.6, voteCount: 20, runtime: 162 }, ['★ 7.6', ' · ', '2h 42m']],
+    [{ runtime: 120 }, ['2h']],
+    [{ runtime: 45, voteAverage: 8, voteCount: 0 }, ['45m']],
+    [{ voteAverage: 0, voteCount: 1 }, ['★ 0']],
+    [{ runtime: -1, voteAverage: 11, voteCount: 1 }, []],
+    [{ runtime: '120', voteAverage: 7, voteCount: Infinity }, []],
+    [undefined, []]
+  ];
+  for (const [metadata, expected] of cases) {
+    h.setCatalog({ entries: [{ ...h.item, metadata: metadata ? { ...h.movie, ...metadata } : undefined }] });
+    await h.poll();
+    const card = h.get('entries').children[0].children[0];
+    const highlights = card.children.find(node => node.className === 'movie-highlights');
+    assert.deepEqual(highlights ? Array.from(highlights.children, node => node.textContent) : [], expected);
+    assert.equal(card.children[1].className, 'entry-name');
+    assert.equal(card.children.at(-1).className, 'entry-meta');
+    if (metadata?.runtime === 162) assert.match(card.attributes['aria-label'], /TMDB rating: 7.6 out of 10, Runtime: 162 minutes/);
+  }
+});
+
 async function identificationHarness(configured = true) {
   const nodes = new Map(), all = [], calls = [], timers = new Map(), handlers = {};
   let timerID = 0;
@@ -180,6 +232,7 @@ async function identificationHarness(configured = true) {
     activeElement: null,
     getElementById(id) { if (!nodes.has(id)) nodes.set(id, new Node('button', id)); return nodes.get(id); },
     createElement(tag) { return new Node(tag); },
+    createElementNS(namespace, tag) { return new Node(tag); },
     querySelectorAll(selector) { return selector === 'button' ? all.filter(n => n.tag === 'button') : []; },
     addEventListener(type, fn) { handlers[type] = fn; }
   };

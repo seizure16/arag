@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/16ur/arag/internal/library"
@@ -32,7 +33,15 @@ type Server struct {
 
 // New binds an ephemeral IPv4 loopback port without accepting requests yet.
 func New(browser *library.Browser) (*Server, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	return NewOnPort(browser, 0)
+}
+
+// NewOnPort binds an IPv4 loopback port; zero selects an available port.
+func NewOnPort(browser *library.Browser, port int) (*Server, error) {
+	if port < 0 || port > 65535 {
+		return nil, errors.New("port must be between 0 and 65535")
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		return nil, err
 	}

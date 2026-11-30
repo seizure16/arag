@@ -92,9 +92,10 @@ func run(
 	showVersion := flags.Bool("version", false, "print version and exit")
 	flags.Bool("web", false, "deprecated compatibility alias; the web interface is always used")
 	noBrowser := flags.Bool("no-browser", false, "do not automatically open the web interface")
+	port := flags.Int("port", 0, "local web interface port (0 selects an available port)")
 	moviesSource := flags.String("movies-source", "films/", "Movies folder relative to the WebDAV root")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: arag [-no-browser] [-movies-source PATH] [-player PLAYER] [-timeout DURATION] [-version]")
+		fmt.Fprintln(stderr, "Usage: arag [-no-browser] [-port PORT] [-movies-source PATH] [-player PLAYER] [-timeout DURATION] [-version]")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Launches the local web interface. Enter WebDAV credentials in the browser.")
 		fmt.Fprintln(stderr)
@@ -114,6 +115,9 @@ func run(
 	if *timeout <= 0 {
 		return errors.New("timeout must be positive")
 	}
+	if *port < 0 || *port > 65535 {
+		return errors.New("port must be between 0 and 65535")
+	}
 	selectedPlayer, err := player.ParseKind(*playerName)
 	if err != nil {
 		return fmt.Errorf("configure video player: %w", err)
@@ -126,10 +130,10 @@ func run(
 			fmt.Fprintf(stderr, "Warning: watched history is disabled: %s\n", historyErr)
 		}
 	}
-	return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource, getenv("ARAG_TMDB_TOKEN"))
+	return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource, getenv("ARAG_TMDB_TOKEN"), *port)
 }
 
-func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history library.History, newClient clientFactory, newPlayer playerFactory, moviesSource, tmdbToken string) error {
+func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history library.History, newClient clientFactory, newPlayer playerFactory, moviesSource, tmdbToken string, port int) error {
 	browser := library.New(ctx, newSessionFactory(timeout, kind, newClient, newPlayer), history)
 	configurationDirectory, err := os.UserConfigDir()
 	if err != nil {
@@ -139,7 +143,7 @@ func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeo
 		return err
 	}
 	browser.ConfigureMetadata(tmdb.New(tmdbToken))
-	server, err := webui.New(browser)
+	server, err := webui.NewOnPort(browser, port)
 	if err != nil {
 		return fmt.Errorf("start local web interface: %w", err)
 	}

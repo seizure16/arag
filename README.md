@@ -47,6 +47,36 @@ Add `-no-browser` to print the local address without opening it. Use `-help`
 for all options. To build a reusable binary: `go build -o ./bin/arag ./cmd/arag`,
 then run `./bin/arag`.
 
+## Automatic startup on macOS
+
+From the project directory, install the per-user background service:
+
+```bash
+sh scripts/macos-service.sh install
+```
+
+The script builds and copies Arag into `~/Library/Application Support/arag/service`,
+starts it immediately, and registers it to start at login without opening a browser.
+Bookmark `http://127.0.0.1:8484`. The service listens only on this Mac and restarts
+if it exits, with a restart throttle. Port 8484 must be available.
+Run the install command again after source changes to build and deploy an update.
+
+```bash
+sh scripts/macos-service.sh status
+sh scripts/macos-service.sh restart
+sh scripts/macos-service.sh uninstall
+```
+
+Uninstalling preserves the catalog and watched history. Sleep and shutdown still
+make Arag unavailable. WebDAV credentials must be entered again after a restart.
+The LaunchAgent does not load your shell profile or copy `ARAG_TMDB_TOKEN`; TMDB
+identification requires providing that token separately. Never put secrets in the
+LaunchAgent plist. Service output is discarded rather than written to log files.
+For startup troubleshooting, uninstall the service, build a local binary, and run
+it manually with `-no-browser -port 8484` to see startup errors.
+
+For manual startup at a fixed address, use `arag -no-browser -port 8484`.
+
 ## Optional: TMDB metadata
 
 Set `ARAG_TMDB_TOKEN` to your TMDB **API Read Access Token** before starting

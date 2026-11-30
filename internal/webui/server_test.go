@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -63,6 +64,35 @@ func TestSessionAndEmbeddedAssets(t *testing.T) {
 				t.Fatalf("unexpected state: %+v", state)
 			}
 		}
+	}
+}
+
+func TestPortConfiguration(t *testing.T) {
+	for _, port := range []int{-1, 65536} {
+		if server, err := NewOnPort(library.New(context.Background(), nil, nil), port); err == nil {
+			server.Close()
+			t.Fatalf("accepted invalid port %d", port)
+		}
+	}
+	browser := library.New(context.Background(), nil, nil)
+	server, err := NewOnPort(browser, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := server.URL()
+	port := server.listener.Addr().(*net.TCPAddr).Port
+	server.Close()
+	server, err = NewOnPort(browser, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if server.URL() != address {
+		t.Fatalf("fixed address = %s, want %s", server.URL(), address)
+	}
+	if duplicate, err := NewOnPort(browser, port); err == nil {
+		duplicate.Close()
+		t.Fatal("accepted occupied port")
 	}
 }
 
