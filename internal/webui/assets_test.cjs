@@ -35,6 +35,8 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
   const timers = new Map();
   const context = {
     document, URL, AbortController, Intl, console,
+    scrollX: 0, scrollY: 0,
+    scrollTo(position) { context.scrollX = position.left; context.scrollY = position.top; },
     setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
     clearTimeout(id) { timers.delete(id); },
     async fetch(url, options) {
@@ -78,7 +80,10 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
   await poll.fn();
   assert.equal(get('filter').value, 'Actual');
   assert.equal(document.activeElement.dataset.id, 'movie');
+  context.scrollY = 850;
   get('entries').children[0].children[0].click();
+  assert.equal(context.scrollY, 0, 'Details open at the top instead of retaining grid scroll');
+  assert.equal(document.activeElement, get('back'));
   get('identify').focus();
   get('identify').click(); await settle();
   assert.equal(get('identify-dialog').open, true);
@@ -106,6 +111,7 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
   assert.match(card.attributes['aria-label'], /, unwatched$/);
   assert.equal(card.children[0].children.find(node => node.className === 'badge').textContent, '');
   get('back').click();
+  assert.equal(context.scrollY, 850, 'Returning restores the grid scroll position');
   assert.equal(document.activeElement.dataset.id, 'movie');
   let toggle = get('entries').children[0].children[1];
   assert.equal(toggle.attributes['aria-pressed'], 'false');
@@ -185,6 +191,7 @@ async function identificationHarness(configured = true) {
   const queue = [];
   const response = (data, ok = true) => ({ ok, json: async () => data });
   const context = { document, URL, AbortController, Intl, console,
+    scrollTo() {},
     setTimeout(fn, ms) { timers.set(++timerID, { fn, ms }); return timerID; },
     clearTimeout(id) { timers.delete(id); },
     async fetch(url, options) {
@@ -198,6 +205,12 @@ async function identificationHarness(configured = true) {
         assert.deepEqual(body, {});
         const stop = path.endsWith('sync-stop');
         catalog = { ...catalog, scanning: !stop, sync: { id: stop ? catalog.sync.id : (catalog.sync?.id || 0) + 1, running: !stop, phase: stop ? 'stopped' : 'scanning', error: '' }, identification: { running: false } };
+        return response(catalog);
+      }
+      if (path === 'movies/metadata/refresh' || path === 'movies/identify-stop') {
+        assert.deepEqual(body, {});
+        assert.equal(options.method, 'POST');
+        catalog = { ...catalog, identification: { refreshing: true, running: path.endsWith('/refresh'), stopped: path.endsWith('identify-stop'), processed: 0, total: 1, identified: 0 } };
         return response(catalog);
       }
       if (path === 'movies/search') return queue.length ? queue.shift()(options) : response({ query: 'Server guess', year: '2001', results: [movie] });
@@ -265,6 +278,17 @@ test('stop in either phase, persistent dismissible errors and tokenless sync', a
   assert.equal(get('sync-status').hidden, true);
   get('refresh').click(); await h.settle();
   assert.equal(get('sync-status').hidden, false);
+});
+
+test('Detail actions have separate accessible playback, watched and identification groups', () => {
+  const html = fs.readFileSync(`${__dirname}/assets/index.html`, 'utf8');
+  assert.match(html, /class="detail-playback" role="group" aria-label="Playback"/);
+  assert.match(html, /class="detail-watch" role="group" aria-label="Watch status"/);
+  assert.match(html, /class="detail-identification" role="group" aria-label="Movie identification"/);
+  assert.match(html, /class="detail-secondary-actions"><button id="identify"/);
+  for (const id of ['play', 'mark', 'identify', 'unidentify']) {
+    assert.equal(html.split(`id="${id}"`).length - 1, 1);
+  }
 });
 
 test('sync help is native, collapsed, and separate from the shared status row', () => {
@@ -375,4 +399,102 @@ test('mutation locks dialog dismissal, reports failure in dialog and allows retr
   get('identify-results').children[0].click(); await settle();
   assert.equal(get('identify-dialog').open, false);
   assert.equal(get('detail-name').textContent, h.movie.title);
+});
+
+test('Rich details render safe metadata, compact summary and optional credits without fetching details', async () => {
+  const h = await identificationHarness(), { get } = h;
+  const unsafe = '<img src=x onerror=alert(1)>';
+  const update = async metadata => {
+    h.setCatalog({ entries: [{ ...h.item, metadata }] });
+    const before = h.calls.length;
+    await h.poll();
+    assert.deepEqual(h.calls.slice(before).map(call => call.path), ['movies']);
+  };
+  await update({ ...h.movie, runtime: 134, genres: ['Drama', 'Adventure'], voteAverage: 7.8, voteCount: 1234, directors: ['Jane Doe'], cast: ['One', 'Two', 'Three', 'Four', 'Five'] });
+  assert.equal(get('detail-tmdb').hidden, false);
+  assert.equal(get('detail-tmdb').attributes.href, `https://www.themoviedb.org/movie/${h.movie.id}`);
+  for (const id of [undefined, 0, -1, 1.5, '42', 'javascript:alert(1)', Number.MAX_SAFE_INTEGER + 1]) {
+    await update({ ...h.movie, id });
+    assert.equal(get('detail-tmdb').hidden, true);
+    assert.equal(get('detail-tmdb').attributes.href, undefined);
+  }
+  await update({ ...h.movie, runtime: 134, genres: ['Drama', 'Adventure'], voteAverage: 7.8, voteCount: 1234, directors: ['Jane Doe'], cast: ['One', 'Two', 'Three', 'Four', 'Five'] });
+  assert.equal(get('detail-year').textContent, '1999 · 2 h 14 min · Drama, Adventure');
+  assert.equal(get('detail-tmdb').textContent, 'TMDB 7.8 / 10 · 1,234 votes');
+  assert.equal(get('detail-director-label').textContent, 'Director');
+  assert.equal(get('detail-directors').textContent, 'Jane Doe');
+  assert.equal(get('detail-cast').textContent, 'One, Two, Three, Four');
+  assert.equal(get('detail-credits').hidden, false);
+  await update({ ...h.movie });
+  assert.equal(get('detail-year').textContent, '1999');
+  assert.equal(get('detail-tmdb').textContent, 'TMDB');
+  assert.equal(get('detail-rating').hidden, false);
+  for (const id of ['detail-credits', 'detail-director-row', 'detail-cast-row']) assert.equal(get(id).hidden, true);
+  for (const runtime of [0, -1, 1.5, Infinity, NaN, '134']) {
+    await update({ runtime, genres: [{ name: 'Drama' }, null, 1], directors: [{}], cast: 'Actor', voteAverage: 8, voteCount: 0 });
+    assert.equal(get('detail-year').hidden, true);
+    assert.equal(get('detail-rating').hidden, true);
+    assert.equal(get('detail-credits').hidden, true);
+  }
+  for (const voteAverage of [-1, 11, NaN, Infinity, '7.8', undefined]) {
+    await update({ voteAverage, voteCount: 1234 });
+    assert.equal(get('detail-rating').hidden, true);
+  }
+  await update({ title: unsafe, overview: unsafe, genres: [unsafe, {}], directors: [unsafe, 'Other'], cast: [unsafe], runtime: 60 });
+  assert.equal(get('detail-name').textContent, unsafe);
+  assert.equal(get('detail-overview').textContent, unsafe);
+  assert.equal(get('detail-year').textContent, `1 h · ${unsafe}`);
+  assert.equal(get('detail-director-label').textContent, 'Directors');
+  assert.equal(get('detail-directors').textContent, `${unsafe}, Other`);
+  assert.equal(get('detail-cast').textContent, unsafe);
+  for (const id of ['detail-name', 'detail-overview', 'detail-directors', 'detail-cast']) assert.equal(get(id).children.length, 0);
+});
+
+test('Detail reading order keeps primary actions near the title and identification after file information', () => {
+  const html = fs.readFileSync(`${__dirname}/assets/index.html`, 'utf8');
+  const ids = ['detail-name', 'detail-year', 'detail-rating', 'play', 'mark', 'detail-overview', 'detail-credits', 'detail-file-heading', 'detail-filename', 'identification'];
+  for (let i = 1; i < ids.length; i++) assert.ok(html.indexOf(`id="${ids[i - 1]}"`) < html.indexOf(`id="${ids[i]}"`));
+  const js = fs.readFileSync(`${__dirname}/assets/app.js`, 'utf8');
+  assert.doesNotMatch(js, /innerHTML/);
+});
+
+
+test('metadata refresh is a secondary action in collapsed library options', () => {
+  const html = fs.readFileSync(`${__dirname}/assets/index.html`, 'utf8');
+  const options = html.match(/<details id="library-options" hidden>([\s\S]*?)<\/details>/);
+  assert.ok(options);
+  assert.match(options[1], /<summary>Library options<\/summary>/);
+  assert.match(options[1], /id="refresh-metadata"/);
+  assert.match(options[1], /without changing matches or watched status/);
+  assert.equal(html.split('id="refresh-metadata"').length - 1, 1);
+  assert.doesNotMatch(html.match(/<div class="toolbar">([\s\S]*?)<div id="entries"/)[1], /id="refresh-metadata"/);
+});
+
+test('metadata refresh uses existing polling and identification stop, preserving watched entries', async () => {
+  const h = await identificationHarness(), { get } = h;
+  assert.equal(get('refresh-metadata').disabled, true);
+  h.setCatalog({ scanning: false, entries: [{ ...h.item, watched: true, metadata: h.movie }] });
+  await h.poll();
+  assert.equal(get('refresh-metadata').disabled, false);
+  get('refresh-metadata').click(); await h.settle();
+  assert.equal(h.calls.at(-1).path, 'movies/metadata/refresh');
+  assert.equal(get('refresh-metadata').disabled, true);
+  assert.match(get('sync-message').textContent, /Refreshing movie metadata/);
+  get('sync-stop').click(); await h.settle();
+  assert.equal(h.calls.at(-1).path, 'movies/identify-stop');
+  assert.match(get('toast').textContent, /metadata refresh stopped/);
+  get('refresh-metadata').click(); await h.settle();
+  h.setCatalog({ identification: { refreshing: true, running: false, identified: 1, processed: 1, total: 1 } });
+  await h.poll();
+  assert.match(get('toast').textContent, /metadata refresh completed.*1 refreshed/);
+  assert.equal(get('mark').textContent, 'Mark as unwatched');
+});
+
+test('metadata refresh cannot start without TMDB configuration', async () => {
+  const h = await identificationHarness(false);
+  h.setCatalog({ scanning: false }); await h.poll();
+  assert.equal(h.get('refresh-metadata').disabled, true);
+  const before = h.calls.length;
+  h.get('refresh-metadata').click(); await h.settle();
+  assert.equal(h.calls.length, before);
 });

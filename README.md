@@ -110,8 +110,26 @@ Open a video in **Movies**, select **Identify movie**, edit the suggested title
 and year if necessary, and choose a search result. Arag fetches authoritative
 movie details before saving the association. The grid then displays its poster,
 title, and release year; the details retain the original filename and add the
-synopsis. Use **Reidentify movie** to correct a match or **Remove association**
+synopsis. When available, details also show runtime, genres, directors, up to four
+cast members, and the TMDB rating with its vote count. Playback and watched
+controls sit near the title, followed by the synopsis and credits; file details
+and identification actions remain separate below. Missing metadata is omitted,
+not replaced with invented values. Runtime describes the identified movie, not
+necessarily the exact cut of your file; the TMDB score is not your personal rating.
+Use **Reidentify movie** to correct a match or **Remove association**
 to return to the filename-based card.
+
+Previously saved identifications remain compatible but may not contain these
+extra fields. Expand **Library options** in Movies and select **Refresh movie metadata** to update
+all existing associations from their saved TMDB IDs, without searching again or
+changing matches or watched status. This requires a configured TMDB token and
+is unavailable while another library job runs. Progress is labeled as metadata
+refresh; **Stop** preserves completed updates. Completion is reported separately
+from library sync. You can also reidentify one movie and select the same result
+to refresh only its details.
+Sync deliberately preserves existing associations rather than silently updating
+or replacing them. Movie details and credits are fetched together during
+identification; simply opening a saved movie does not make a new metadata request.
 
 Select **Sync library** in Movies after adding or removing remote films. Arag
 first scans WebDAV and, only if the scan succeeds, identifies missing movies.

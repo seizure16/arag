@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"math"
 	"net/url"
 	"regexp"
 	"strings"
@@ -57,7 +58,21 @@ var metadataYear = regexp.MustCompile(`^[0-9]{4}$`)
 
 func validYear(s string) bool { return s == "" || metadataYear.MatchString(s) }
 func validMetadata(m tmdb.Movie) bool {
-	return m.ID > 0 && strings.TrimSpace(m.Title) != "" && len(m.Title) <= 500 && len(m.Overview) <= 20000 && validYear(m.Year) && (m.PosterPath == "" || tmdb.ValidPosterPath(m.PosterPath))
+	return m.ID > 0 && strings.TrimSpace(m.Title) != "" && len(m.Title) <= 500 && len(m.Overview) <= 20000 && validYear(m.Year) && (m.PosterPath == "" || tmdb.ValidPosterPath(m.PosterPath)) &&
+		m.Runtime >= 0 && m.Runtime <= 1440 && !math.IsNaN(m.VoteAverage) && !math.IsInf(m.VoteAverage, 0) && m.VoteAverage >= 0 && m.VoteAverage <= 10 && m.VoteCount >= 0 && m.VoteCount <= 1e9 &&
+		validMetadataNames(m.Genres, 10) && validMetadataNames(m.Directors, 4) && validMetadataNames(m.Cast, 4)
+}
+
+func validMetadataNames(names []string, limit int) bool {
+	if len(names) > limit {
+		return false
+	}
+	for _, name := range names {
+		if name == "" || strings.TrimSpace(name) != name || len(name) > 200 {
+			return false
+		}
+	}
+	return true
 }
 func (b *Browser) metadataLocked(u *url.URL) *tmdb.Movie {
 	if b.movies.root == nil {
@@ -67,6 +82,7 @@ func (b *Browser) metadataLocked(u *url.URL) *tmdb.Movie {
 	if !ok {
 		return nil
 	}
+	m = tmdb.CloneMovie(m)
 	return &m
 }
 
@@ -104,7 +120,7 @@ func (b *Browser) SearchMovies(ctx context.Context, id, query, year string) (Sea
 	result := SearchResult{Query: query, Year: year, Results: []tmdb.Movie{}}
 	for _, m := range movies {
 		if validMetadata(m) && len(result.Results) < 100 {
-			result.Results = append(result.Results, m)
+			result.Results = append(result.Results, tmdb.CloneMovie(m))
 		}
 	}
 	if len(b.posters)+len(result.Results) > 512 {
@@ -133,12 +149,12 @@ func (b *Browser) mutableMetadataLocked(id string) (string, error) {
 func (b *Browser) persistMetadataLocked(key string, movie *tmdb.Movie) error {
 	next := map[string]tmdb.Movie{}
 	for k, v := range b.movies.metadata {
-		next[k] = v
+		next[k] = tmdb.CloneMovie(v)
 	}
 	if movie == nil {
 		delete(next, key)
 	} else {
-		next[key] = *movie
+		next[key] = tmdb.CloneMovie(*movie)
 	}
 	m := &b.movies
 	if saveMovies(m.file, m.root, m.entries, m.updated, next) != nil {
@@ -149,6 +165,7 @@ func (b *Browser) persistMetadataLocked(key string, movie *tmdb.Movie) error {
 }
 
 // IdentifyMovie associates authoritative details after verifying the session and scan generation.
+// Selecting the same TMDB ID again explicitly refreshes its details.
 func (b *Browser) IdentifyMovie(ctx context.Context, id string, tmdbID int) (Catalog, error) {
 	b.mu.Lock()
 	if b.movies.cancel == nil {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -99,7 +100,7 @@ func TestSyncCompletionAndPersistence(t *testing.T) {
 		t.Fatalf("sync: %+v", c)
 	}
 	for _, item := range c.Entries {
-		if item.Metadata == nil || *item.Metadata != metadataTestMovie() {
+		if item.Metadata == nil || !reflect.DeepEqual(*item.Metadata, metadataTestMovie()) {
 			t.Fatalf("missing or changed match: %+v", item)
 		}
 	}
@@ -129,7 +130,7 @@ func TestSyncCompletionAndPersistence(t *testing.T) {
 		t.Fatalf("entries not persisted: %+v", c)
 	}
 	for _, item := range c.Entries {
-		if item.Metadata == nil || *item.Metadata != metadataTestMovie() {
+		if item.Metadata == nil || !reflect.DeepEqual(*item.Metadata, metadataTestMovie()) {
 			t.Fatalf("association not persisted: %+v", item)
 		}
 	}

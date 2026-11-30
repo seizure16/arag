@@ -58,6 +58,14 @@ files. Rescans retain associations for unchanged paths. Metadata mutations are
 saved atomically before publication, and stale network results cannot update a
 replaced session or scan generation.
 
+Movie detail requests append credits to the same bounded API response. Optional
+metadata includes runtime in minutes, genre names, directors, the first four
+billed cast members, and TMDB vote average/count. Missing values remain absent;
+legacy catalogs need no migration. New list fields are validated and defensively
+copied at provider, persistence, and snapshot boundaries. Existing associations
+are not automatically refreshed: reidentifying the same movie fetches the richer
+record while preserving the no-overwrite behavior of library sync.
+
 The poster endpoint accepts only validated image paths from session search
 results or saved associations. It is not a general-purpose URL proxy. The
 browser uses same-origin image URLs and retains placeholders for failed images.

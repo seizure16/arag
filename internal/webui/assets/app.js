@@ -46,6 +46,9 @@
   function updateControls() {
     const active = libraryActive();
     $('refresh').disabled = state.busy || (state.section === 'movies' && active);
+    show('library-options', state.connected && state.section === 'movies');
+    show('refresh-metadata', state.connected && state.section === 'movies');
+    $('refresh-metadata').disabled = state.busy || !state.csrf || !state.tmdbConfigured || active;
     $('sync-stop').disabled = state.busy || !active;
     show('sync-stop', active);
     if (state.selected) {
@@ -66,10 +69,16 @@
     show('sync-help', movie);
     const active = libraryActive();
     let message = '';
+    if (job?.refreshing && job.running) state.refreshObserved = true;
+    if (job?.refreshing && !job.running && state.refreshObserved) {
+      state.refreshObserved = false;
+      toast(job.error ? `Metadata refresh failed: ${job.error}` : job.stopped ? 'Movie metadata refresh stopped' : `Movie metadata refresh completed · ${job.identified} refreshed`);
+    }
     if (active) message = value.scanning || sync?.phase === 'scanning'
       ? `Scanning · ${value.scanned} folders checked`
-      : `Identifying movies · ${job?.processed || 0} / ${job?.total || 0}`;
-    else if (sync?.phase === 'error' && !dismissedSyncs.has(sync.id)) message = `Library sync failed: ${sync.error || 'Please try again.'}`;
+      : `${job?.refreshing ? 'Refreshing movie metadata' : 'Identifying movies'} · ${job?.processed || 0} / ${job?.total || 0}`;
+    else if (job?.refreshing && job.error) message = `Metadata refresh failed: ${job.error}`;
+    else if (!job?.refreshing && sync?.phase === 'error' && !dismissedSyncs.has(sync.id)) message = `Library sync failed: ${sync.error || 'Please try again.'}`;
     else if (!sync?.id && value?.error) message = `Scan error: ${value.error}`;
     show('sync-status', movie && Boolean(message));
     text('sync-message', message);
@@ -245,9 +254,11 @@
   function open(entry) {
     if (state.busy) return;
     if (entry.directory) { browse(entry.id); return; }
+    state.listScroll = { left: globalThis.scrollX || 0, top: globalThis.scrollY || 0 };
     state.selected = entry;
     renderDetail();
-    $('main').focus();
+    $('back').focus({ preventScroll: true });
+    globalThis.scrollTo({ left: 0, top: 0, behavior: 'instant' });
   }
 
   function renderDetail() {
@@ -257,8 +268,7 @@
     text('back', state.section === 'movies' ? '← Back to Movies' : '← Back to folder');
     text('detail-name', entry.metadata?.title || entry.name);
     text('detail-filename', entry.name);
-    text('detail-year', entry.metadata?.year || '');
-    text('detail-overview', entry.metadata?.overview || '');
+    renderMovieMetadata(entry.metadata);
     show('identification', state.section === 'movies');
     text('identify', entry.metadata ? 'Reidentify movie' : 'Identify movie');
     $('identify').disabled = state.busy || !state.tmdbConfigured;
@@ -276,13 +286,41 @@
     text('play-note', entry.video ? 'Opens in IINA on this Mac. Nothing plays in the browser.' : 'This file is not recognized as a video. Playback is unavailable.');
   }
 
+  function renderMovieMetadata(metadata = {}) {
+    metadata = metadata || {};
+    const validTMDBID = Number.isSafeInteger(metadata.id) && metadata.id > 0;
+    if (validTMDBID) $('detail-tmdb').setAttribute('href', `https://www.themoviedb.org/movie/${metadata.id}`);
+    else $('detail-tmdb').removeAttribute('href');
+    show('detail-tmdb', validTMDBID);
+    const strings = value => Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim()) : [];
+    const optionalText = (id, value) => { text(id, value); show(id, Boolean(value)); };
+    const runtime = metadata.runtime;
+    const duration = Number.isInteger(runtime) && runtime > 0
+      ? [Math.floor(runtime / 60) ? `${Math.floor(runtime / 60)} h` : '', runtime % 60 ? `${runtime % 60} min` : ''].filter(Boolean).join(' ') : '';
+    const year = typeof metadata.year === 'string' ? metadata.year.trim() : '';
+    optionalText('detail-year', [year, duration, strings(metadata.genres).join(', ')].filter(Boolean).join(' · '));
+    const validRating = Number.isFinite(metadata.voteAverage) && metadata.voteAverage >= 0 && metadata.voteAverage <= 10 && Number.isFinite(metadata.voteCount) && metadata.voteCount > 0;
+    show('detail-rating', validRating || validTMDBID);
+    text('detail-tmdb', validRating ? `TMDB ${new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(metadata.voteAverage)} / 10 · ${new Intl.NumberFormat('en').format(metadata.voteCount)} votes` : validTMDBID ? 'TMDB' : '');
+    show('detail-tmdb', validRating || validTMDBID);
+    optionalText('detail-overview', typeof metadata.overview === 'string' ? metadata.overview : '');
+    const directors = strings(metadata.directors), cast = strings(metadata.cast).slice(0, 4);
+    text('detail-director-label', directors.length > 1 ? 'Directors' : 'Director');
+    text('detail-directors', directors.join(', '));
+    text('detail-cast', cast.join(', '));
+    show('detail-director-row', directors.length > 0);
+    show('detail-cast-row', cast.length > 0);
+    show('detail-credits', directors.length > 0 || cast.length > 0);
+  }
+
   function back() {
     if (state.busy) return;
     const id = state.selected?.id;
     state.selected = null;
     screens();
     const entry = [...$('entries').children].map(card => card.children[0]).find((node) => node.dataset.id === id);
-    (entry || $('main')).focus();
+    (entry || $('main')).focus({ preventScroll: true });
+    globalThis.scrollTo({ ...(state.listScroll || { left: 0, top: 0 }), behavior: 'instant' });
   }
 
   function session() {
@@ -305,7 +343,7 @@
     const job = value.identification || {};
     const sync = value.sync || {};
     return { ...value, sync: { id: Number.isFinite(sync.id) ? sync.id : 0, running: sync.running === true, phase: typeof sync.phase === 'string' ? sync.phase : '', error: typeof sync.error === 'string' ? sync.error : '' }, identification: {
-      running: job.running === true, stopped: job.stopped === true, error: typeof job.error === 'string' ? job.error : '',
+      refreshing: job.refreshing === true, running: job.running === true, stopped: job.stopped === true, error: typeof job.error === 'string' ? job.error : '',
       ...Object.fromEntries(['total', 'processed', 'identified', 'unmatched', 'skipped'].map(key => [key, Number.isFinite(job[key]) && job[key] >= 0 ? job[key] : 0]))
     } };
   }
@@ -386,13 +424,21 @@
   function syncLibrary(stop = false) {
     if (state.section !== 'movies' || state.busy || (!stop && libraryActive())) return;
     action(stop ? 'Stopping library sync…' : 'Starting library sync…', async (signal, current) => {
-      const value = catalog(await request(stop ? 'movies/sync-stop' : 'movies/sync', {}, signal));
+      const value = catalog(await request(stop ? (state.catalog?.identification?.refreshing ? 'movies/identify-stop' : 'movies/sync-stop') : 'movies/sync', {}, signal));
       if (current()) {
         if (value.sync.id) observedSyncs.add(value.sync.id);
         renderCatalog(value);
       }
     });
   }
+
+  $('refresh-metadata').addEventListener('click', () => {
+    if (state.section !== 'movies' || state.busy || !state.csrf || !state.tmdbConfigured || libraryActive()) return;
+    action('Starting movie metadata refresh…', async (signal, current) => {
+      const value = catalog(await request('movies/metadata/refresh', {}, signal));
+      if (current()) { state.refreshObserved = true; renderCatalog(value); }
+    });
+  });
 
   $('sync-stop').addEventListener('click', () => syncLibrary(true));
   $('sync-dismiss').addEventListener('click', () => {

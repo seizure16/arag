@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func bulkWait(t *testing.T, s *Server) library.Catalog {
 
 func TestBulkMutationBoundary(t *testing.T) {
 	s := testServer(t)
-	for _, action := range []string{"identify-missing", "identify-stop"} {
+	for _, action := range []string{"identify-missing", "identify-stop", "metadata/refresh"} {
 		path := "/api/movies/" + action
 		movieAPIRequest(t, s, "POST", path, `{}`, false, 403, nil)
 		movieAPIRequest(t, s, "GET", path, "", true, 405, nil)
@@ -51,6 +52,26 @@ func TestBulkMutationBoundary(t *testing.T) {
 		if res.StatusCode != 403 {
 			t.Fatalf("foreign origin accepted: %d", res.StatusCode)
 		}
+	}
+}
+
+func TestRefreshMetadataEndpoint(t *testing.T) {
+	remote, _ := movieDAVFixture(t)
+	p := &metadataTestProvider{enabled: true}
+	s := metadataConnectedServer(t, remote.URL, t.TempDir(), p)
+	movieAPIRequest(t, s, "POST", "/api/movies/metadata/refresh", `{}`, true, 400, nil)
+	c := metadataScan(t, s)
+	root := metadataRoot(t, c)
+	movieAPIRequest(t, s, "POST", "/api/movies/identify", fmt.Sprintf(`{"id":%q,"tmdbId":42}`, root.ID), true, 200, nil)
+	movieAPIRequest(t, s, "POST", "/api/movies/metadata/refresh", `{}`, true, 200, nil)
+	c = bulkWait(t, s)
+	if !c.Identification.Refreshing || c.Identification.Total != 1 || c.Identification.Identified != 1 || c.Identification.Error != "" {
+		t.Fatalf("refresh: %+v", c.Identification)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.queries) != 0 || !reflect.DeepEqual(p.details, []int{42, 42}) {
+		t.Fatalf("refresh searched or changed ID: queries %v, details %v", p.queries, p.details)
 	}
 }
 
@@ -75,7 +96,7 @@ func TestBulkCompletionAndPersistence(t *testing.T) {
 		t.Fatalf("progress: %+v", c.Identification)
 	}
 	for _, item := range c.Entries {
-		if item.Metadata == nil || *item.Metadata != metadataTestMovie() {
+		if item.Metadata == nil || !reflect.DeepEqual(*item.Metadata, metadataTestMovie()) {
 			t.Fatalf("metadata: %+v", item)
 		}
 	}
@@ -92,7 +113,7 @@ func TestBulkCompletionAndPersistence(t *testing.T) {
 	reloaded := metadataConnectedServer(t, remote.URL, cache, p)
 	movieAPIRequest(t, reloaded, "GET", "/api/movies", "", false, 200, &c)
 	for _, item := range c.Entries {
-		if item.Metadata == nil || *item.Metadata != metadataTestMovie() {
+		if item.Metadata == nil || !reflect.DeepEqual(*item.Metadata, metadataTestMovie()) {
 			t.Fatal("association lost on reconnect")
 		}
 	}

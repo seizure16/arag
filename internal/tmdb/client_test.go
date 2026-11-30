@@ -2,9 +2,11 @@ package tmdb
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -261,5 +263,81 @@ func TestPosterCacheConcurrent(t *testing.T) {
 	}
 	if len(c.posters) > posterCacheEntries || total != c.posterBytes || total > posterCacheBytes || len(c.posterOrder) != len(c.posters) {
 		t.Fatal("cache bounds or accounting")
+	}
+}
+
+func TestRichDetails(t *testing.T) {
+	requests := 0
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Path != "/movie/3" || r.URL.Query().Get("append_to_response") != "credits" || r.URL.Query().Get("language") != "en-US" || r.URL.Query().Has("api_key") || strings.Contains(r.URL.String(), "secret") {
+			t.Error("incorrect details request")
+		}
+		fmt.Fprint(w, `{"id":3,"title":"Title","runtime":123,"genres":[{"name":"Drama"},{"name":""},{"id":99},{"name":"Drama"},{"name":"Comedy"}],"vote_average":8.25,"vote_count":1234,"credits":{"cast":[{"name":"Fourth","order":3},{"name":"Second","order":1},{"name":"First","order":0},{"name":"Fifth","order":4},{"name":"Third","order":2}],"crew":[{"name":"Writer","job":"Writer"},{"name":"Director A","job":"Director"},{"name":"Director A","job":"Director"},{"name":"Director B","job":"Director"}]}}`)
+	})
+	got, err := c.Details(context.Background(), 3)
+	want := Movie{ID: 3, Title: "Title", Runtime: 123, Genres: []string{"Drama", "Comedy"}, Directors: []string{"Director A", "Director B"}, Cast: []string{"First", "Second", "Third", "Fourth"}, VoteAverage: 8.25, VoteCount: 1234}
+	if err != nil || !reflect.DeepEqual(got, want) || requests != 1 {
+		t.Fatalf("got %+v, %v (%d requests)", got, err, requests)
+	}
+	clone := CloneMovie(got)
+	clone.Genres[0], clone.Directors[0], clone.Cast[0] = "changed", "changed", "changed"
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("clone aliases lists")
+	}
+}
+
+func TestOptionalDetailsNormalization(t *testing.T) {
+	for _, extra := range []string{
+		``,
+		`,"runtime":-1,"vote_average":11,"vote_count":-2`,
+		`,"vote_average":null,"vote_count":123`,
+		`,"vote_count":123`,
+		`,"vote_average":8`,
+		`,"vote_average":11,"vote_count":123`,
+		`,"runtime":1441,"vote_average":-1,"vote_count":1000000001`,
+		`,"runtime":"bad","vote_average":{},"vote_count":1.5,"genres":[null,42,{"name":42}],"credits":null`,
+		`,"genres":{},"credits":{"cast":[{"name":"Bad","order":-1},{"name":"Missing"}],"crew":[{"name":"Writer","job":"writer"}]}`,
+	} {
+		t.Run(extra, func(t *testing.T) {
+			requests := 0
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				fmt.Fprintf(w, `{"id":3,"title":"Title"%s}`, extra)
+			})
+			got, err := c.Details(context.Background(), 3)
+			if err != nil || !reflect.DeepEqual(got, Movie{ID: 3, Title: "Title"}) || requests != 1 {
+				t.Fatalf("got %+v, %v, requests %d", got, err, requests)
+			}
+		})
+	}
+}
+
+func TestDetailsListBounds(t *testing.T) {
+	var w wireDetails
+	body := `{"id":1,"title":"Title","genres":[`
+	for i := 0; i < 15; i++ {
+		if i > 0 {
+			body += ","
+		}
+		body += fmt.Sprintf(`{"name":"Genre %d"}`, i)
+	}
+	body += `],"credits":{"crew":[`
+	for i := 0; i < 6; i++ {
+		if i > 0 {
+			body += ","
+		}
+		body += fmt.Sprintf(`{"name":"Director %d","job":"Director"}`, i)
+	}
+	body += `]}}`
+	if err := json.Unmarshal([]byte(body), &w); err != nil {
+		t.Fatal(err)
+	}
+	got := w.movie()
+	if len(got.Genres) != 10 || len(got.Directors) != 4 {
+		t.Fatalf("unbounded lists: %+v", got)
+	}
+	if names := appendName(nil, strings.Repeat("x", 201), 4); len(names) != 0 {
+		t.Fatal("accepted oversized name")
 	}
 }

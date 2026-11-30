@@ -189,6 +189,8 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/movies/identify-missing":
 			result, err = s.browser.StartIdentification()
+		case "/api/movies/metadata/refresh":
+			result, err = s.browser.RefreshMovieMetadata()
 		case "/api/movies/sync":
 			result, err = s.browser.SyncMovies()
 		case "/api/movies/sync-stop":

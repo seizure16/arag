@@ -134,7 +134,7 @@ func (b *Browser) loadMoviesLocked() {
 	entries := []webdav.Entry{}
 	for _, item := range cache.Entries {
 		if item.Metadata != nil && validMetadata(*item.Metadata) {
-			m.metadata[item.Path] = *item.Metadata
+			m.metadata[item.Path] = tmdb.CloneMovie(*item.Metadata)
 		}
 		if item.Path == "" || path.Clean(item.Path) != item.Path || strings.HasPrefix(item.Path, "/") || item.Path == ".." || strings.HasPrefix(item.Path, "../") || strings.ContainsAny(item.Path, "\\\x00") || item.Size < 0 || !watched.IsVideo(item.Name) {
 			m.problem = "The saved catalog is invalid. Scan the library to rebuild it."
@@ -326,7 +326,7 @@ func (b *Browser) scanMovies(ctx context.Context, reader Reader, root url.URL, g
 	for _, entry := range result {
 		key := strings.TrimPrefix(entry.URL.Path, root.Path)
 		if movie, ok := m.metadata[key]; ok {
-			retained[key] = movie
+			retained[key] = tmdb.CloneMovie(movie)
 		}
 	}
 	if err := saveMovies(m.file, &root, result, updated, retained); err != nil {
@@ -347,6 +347,7 @@ func saveMovies(file string, root *url.URL, entries []webdav.Entry, updated stri
 		item := cachedMovie{Path: strings.TrimPrefix(entry.URL.Path, root.Path), Name: entry.Name, Size: entry.Size}
 		if len(metadata) > 0 {
 			if movie, ok := metadata[0][item.Path]; ok {
+				movie = tmdb.CloneMovie(movie)
 				item.Metadata = &movie
 			}
 		}

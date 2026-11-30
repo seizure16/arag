@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +31,7 @@ type metadataTestProvider struct {
 
 func (p *metadataTestProvider) Configured() bool { return p.enabled }
 func metadataTestMovie() tmdb.Movie {
-	return tmdb.Movie{ID: 42, Title: "Selected movie", Year: "2020", Overview: "A local fixture.", PosterPath: "/selected.jpg"}
+	return tmdb.Movie{ID: 42, Title: "Selected movie", Year: "2020", Overview: "A local fixture.", PosterPath: "/selected.jpg", Runtime: 134, Genres: []string{"Drama", "Thriller"}, Directors: []string{"Example Director"}, Cast: []string{"First Actor", "Second Actor"}, VoteAverage: 7.8, VoteCount: 1234}
 }
 func (p *metadataTestProvider) Search(_ context.Context, query, year string) ([]tmdb.Movie, error) {
 	p.mu.Lock()
@@ -158,7 +159,7 @@ func TestMetadataAPIIntegration(t *testing.T) {
 		Results []tmdb.Movie `json:"results"`
 	}
 	movieAPIRequest(t, server, "POST", "/api/movies/search", fmt.Sprintf(`{"id":%q}`, item.ID), true, 200, &search)
-	if search.Query != "Root" || search.Year != "" || len(search.Results) != 1 || search.Results[0] != metadataTestMovie() {
+	if search.Query != "Root" || search.Year != "" || len(search.Results) != 1 || !reflect.DeepEqual(search.Results[0], metadataTestMovie()) {
 		t.Fatalf("default search: %+v", search)
 	}
 	movieAPIRequest(t, server, "POST", "/api/movies/search", fmt.Sprintf(`{"id":%q,"query":"Explicit title","year":"2020"}`, item.ID), true, 200, &search)
@@ -188,7 +189,7 @@ func TestMetadataAPIIntegration(t *testing.T) {
 	assertMetadata := func(c library.Catalog) {
 		t.Helper()
 		got := metadataRoot(t, c).Metadata
-		if got == nil || *got != metadataTestMovie() {
+		if got == nil || !reflect.DeepEqual(*got, metadataTestMovie()) {
 			t.Fatalf("association: %+v", got)
 		}
 	}

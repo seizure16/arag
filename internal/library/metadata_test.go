@@ -3,9 +3,12 @@ package library
 import (
 	"context"
 	"errors"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/16ur/arag/internal/tmdb"
@@ -35,7 +38,7 @@ func metadataBrowser(t *testing.T, dir string) (*Browser, *metadataFake, string)
 	t.Helper()
 	root, _ := url.Parse("https://example.test/dav/films/")
 	u, _ := url.Parse(root.String() + "folder/Movie.2020.mkv")
-	f := &metadataFake{movie: tmdb.Movie{ID: 7, Title: "Movie", Year: "2020", PosterPath: "/abc.jpg"}}
+	f := &metadataFake{movie: tmdb.Movie{ID: 7, Title: "Movie", Year: "2020", PosterPath: "/abc.jpg", Runtime: 123, Genres: []string{"Drama"}, Directors: []string{"Director"}, Cast: []string{"Actor"}, VoteAverage: 8.5, VoteCount: 1234}}
 	b := New(context.Background(), nil, nil)
 	b.ConfigureMetadata(f)
 	b.session = &Session{Root: root, Scope: "account"}
@@ -120,7 +123,7 @@ func TestMetadataSearchAndPosterAuthorization(t *testing.T) {
 
 func TestMetadataReloadUsesRelativePathAndNewHandles(t *testing.T) {
 	dir := t.TempDir()
-	b, _, id := metadataBrowser(t, "")
+	b, f, id := metadataBrowser(t, "")
 	b.movies.directory = dir
 	b.movies.source = "films/"
 	// Establish the normal account/source cache filename before writing.
@@ -140,6 +143,9 @@ func TestMetadataReloadUsesRelativePathAndNewHandles(t *testing.T) {
 	if len(c.Entries) != 1 || c.Entries[0].Metadata == nil || c.Entries[0].Metadata.ID != 7 {
 		t.Fatalf("reload lost metadata: %+v", c)
 	}
+	if !reflect.DeepEqual(*c.Entries[0].Metadata, f.movie) {
+		t.Fatalf("reload lost rich metadata: %+v", c.Entries[0].Metadata)
+	}
 	if c.Entries[0].ID == id {
 		t.Fatal("handle reused across session")
 	}
@@ -148,5 +154,100 @@ func TestMetadataReloadUsesRelativePathAndNewHandles(t *testing.T) {
 	b.loadMoviesLocked()
 	if len(b.movies.entries) != 0 || len(b.movies.metadata) != 0 {
 		t.Fatal("association crossed account scope")
+	}
+}
+
+func TestRichMetadataOwnership(t *testing.T) {
+	b, f, id := metadataBrowser(t, t.TempDir())
+	want := tmdb.CloneMovie(f.movie)
+	search, err := b.SearchMovies(context.Background(), id, "Movie", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	search.Results[0].Genres[0] = "changed"
+	search.Results[0].Directors[0] = "changed"
+	search.Results[0].Cast[0] = "changed"
+	if !reflect.DeepEqual(f.movie, want) {
+		t.Fatal("search result aliases provider")
+	}
+	c, err := b.IdentifyMovie(context.Background(), id, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.movie.Genres[0], f.movie.Directors[0], f.movie.Cast[0] = "provider", "provider", "provider"
+	c.Entries[0].Metadata.Genres[0] = "snapshot"
+	c.Entries[0].Metadata.Directors[0] = "snapshot"
+	c.Entries[0].Metadata.Cast[0] = "snapshot"
+	if got := b.moviesLocked().Entries[0].Metadata; !reflect.DeepEqual(*got, want) {
+		t.Fatalf("association aliases provider or snapshot: %+v", got)
+	}
+}
+
+func TestRichMetadataSyncRetainsAssociationWithoutRefetch(t *testing.T) {
+	b, f, id := metadataBrowser(t, t.TempDir())
+	defer b.Close()
+	want := tmdb.CloneMovie(f.movie)
+	if _, err := b.IdentifyMovie(context.Background(), id, 7); err != nil {
+		t.Fatal(err)
+	}
+	entries := append([]webdav.Entry(nil), b.movies.entries...)
+	b.session.Client = syncReader(func(context.Context, *url.URL) ([]webdav.Entry, error) {
+		return entries, nil
+	})
+	f.err = errors.New("provider must not be called for existing association")
+	if _, err := b.SyncMovies(); err != nil {
+		t.Fatal(err)
+	}
+	c := syncFinished(t, b)
+	if c.Sync.Error != "" || len(c.Entries) != 1 || c.Entries[0].Metadata == nil || !reflect.DeepEqual(*c.Entries[0].Metadata, want) {
+		t.Fatalf("sync changed rich association: %+v", c)
+	}
+}
+
+func TestRichMetadataValidation(t *testing.T) {
+	_, f, _ := metadataBrowser(t, "")
+	tests := map[string]func(*tmdb.Movie){
+		"negative runtime":   func(m *tmdb.Movie) { m.Runtime = -1 },
+		"long runtime":       func(m *tmdb.Movie) { m.Runtime = 1441 },
+		"negative rating":    func(m *tmdb.Movie) { m.VoteAverage = -1 },
+		"high rating":        func(m *tmdb.Movie) { m.VoteAverage = 10.1 },
+		"nan":                func(m *tmdb.Movie) { m.VoteAverage = math.NaN() },
+		"infinity":           func(m *tmdb.Movie) { m.VoteAverage = math.Inf(1) },
+		"negative votes":     func(m *tmdb.Movie) { m.VoteCount = -1 },
+		"high votes":         func(m *tmdb.Movie) { m.VoteCount = 1000000001 },
+		"genres limit":       func(m *tmdb.Movie) { m.Genres = make([]string, 11) },
+		"directors limit":    func(m *tmdb.Movie) { m.Directors = make([]string, 5) },
+		"cast limit":         func(m *tmdb.Movie) { m.Cast = make([]string, 5) },
+		"empty genre":        func(m *tmdb.Movie) { m.Genres = []string{""} },
+		"untrimmed director": func(m *tmdb.Movie) { m.Directors = []string{" Director"} },
+		"long actor":         func(m *tmdb.Movie) { m.Cast = []string{strings.Repeat("a", 201)} },
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			b, provider, id := metadataBrowser(t, "")
+			mutate(&provider.movie)
+			if validMetadata(provider.movie) {
+				t.Fatal("accepted invalid metadata")
+			}
+			if _, err := b.IdentifyMovie(context.Background(), id, 7); err != ErrMetadataInvalid {
+				t.Fatalf("identify: %v", err)
+			}
+			result, err := b.SearchMovies(context.Background(), id, "Movie", "")
+			if err != nil || len(result.Results) != 0 {
+				t.Fatalf("search accepted invalid result: %+v, %v", result, err)
+			}
+		})
+	}
+	boundary := tmdb.CloneMovie(f.movie)
+	boundary.Runtime, boundary.VoteAverage, boundary.VoteCount = 1440, 10, 1000000000
+	boundary.Genres = make([]string, 10)
+	boundary.Directors, boundary.Cast = make([]string, 4), make([]string, 4)
+	for _, names := range [][]string{boundary.Genres, boundary.Directors, boundary.Cast} {
+		for i := range names {
+			names[i] = strings.Repeat("a", 200)
+		}
+	}
+	if !validMetadata(boundary) || !validMetadata(tmdb.Movie{ID: 7, Title: "Legacy"}) {
+		t.Fatal("rejected valid boundary or legacy metadata")
 	}
 }
