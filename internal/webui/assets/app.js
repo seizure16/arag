@@ -36,7 +36,7 @@
     let data;
     try { data = await response.json(); } catch { throw new Error('The server returned an unreadable response. Please try again.'); }
     if (!response.ok) throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${response.status}).`);
-    if (typeof data?.error === 'string' && !path.startsWith('movies')) throw new Error(data.error);
+    if (typeof data?.error === 'string' && !path.startsWith('movies') && !path.startsWith('tv-shows')) throw new Error(data.error);
     return data;
   }
 
@@ -53,7 +53,9 @@
 
   function updateControls() {
     const active = libraryActive();
-    $('refresh').disabled = state.busy || (state.section === 'movies' && active);
+    show('tv-scan', state.connected && state.section === 'tv-shows');
+    $('tv-scan').disabled = state.busy || active;
+    $('refresh').disabled = state.busy || (state.section !== 'folders' && active);
     show('library-options', state.connected && state.section === 'movies');
     show('refresh-metadata', state.connected && state.section === 'movies');
     $('refresh-metadata').disabled = state.busy || !state.csrf || !state.tmdbConfigured || active;
@@ -73,7 +75,7 @@
 
   function renderIdentification() {
     const value = state.catalog, sync = value?.sync, job = value?.identification;
-    const movie = state.connected && state.section === 'movies';
+    const movie = state.connected && state.section !== 'folders';
     show('sync-help', movie);
     const active = libraryActive();
     let message = '';
@@ -84,7 +86,7 @@
     }
     if (active) message = value.scanning || sync?.phase === 'scanning'
       ? `Scanning · ${value.scanned} folders checked`
-      : `${job?.refreshing ? 'Refreshing movie metadata' : 'Identifying movies'} · ${job?.processed || 0} / ${job?.total || 0}`;
+      : `${job?.refreshing ? 'Refreshing movie metadata' : (state.section === 'tv-shows' ? 'Identifying shows' : 'Identifying movies')} · ${job?.processed || 0} / ${job?.total || 0}`;
     else if (job?.refreshing && job.error) message = `Metadata refresh failed: ${job.error}`;
     else if (!job?.refreshing && sync?.phase === 'error' && !dismissedSyncs.has(sync.id)) message = `Library sync failed: ${sync.error || 'Please try again.'}`;
     else if (!sync?.id && value?.error) message = `Scan error: ${value.error}`;
@@ -101,7 +103,7 @@
       notifiedSyncs.add(sync.id);
       if (observedSyncs.has(sync.id) && sync.phase !== 'error') {
         const value = state.catalog, job = value.identification;
-        const summary = `Library sync completed · ${value.entries.length} movies${value.tmdbConfigured ? ` · ${job.identified} identified · ${job.unmatched} unmatched` : ''}`;
+        const summary = `Library sync completed · ${value.entries.length} ${state.section === 'tv-shows' ? 'titles' : 'movies'}${value.tmdbConfigured ? ` · ${job.identified} identified · ${job.unmatched} unmatched` : ''}`;
         toast(sync.phase === 'stopped' ? 'Library sync stopped' : summary);
       }
     }
@@ -208,7 +210,7 @@
     const focused = document.activeElement?.closest('#entries .entry')?.dataset.id || (focusedToggle ? document.activeElement.parentElement?.children[0].dataset.id : null);
     const query = $('filter').value.trim().toLocaleLowerCase();
     const entries = state.listing.entries.filter((entry) => `${entry.name} ${entry.metadata?.title || ''}`.toLocaleLowerCase().includes(query) && (state.watched === 'all' || (!entry.directory && entry.watched === (state.watched === 'watched'))));
-    if (state.section === 'movies') entries.sort(compareMovies);
+    if (state.section !== 'folders') entries.sort(compareMovies);
     const container = $('entries');
     container.replaceChildren();
     container.className = `entries ${state.view}`;
@@ -218,16 +220,16 @@
       button.type = 'button';
       button.dataset.id = entry.id;
       button.dataset.watched = String(!entry.directory && entry.watched);
-      button.title = entry.name;
+      button.title = entry.tvShow ? entry.name : state.section === 'tv-shows' ? `Unrecognized video: ${entry.name}` : entry.name;
       const entryLabel = `${entry.name}, ${kind(entry)}${entry.directory ? '' : `, ${size(entry.size)}, ${entry.watched ? 'watched' : 'unwatched'}`}`;
       button.setAttribute('aria-label', entryLabel);
       const art = element('span', 'art');
       art.setAttribute('aria-hidden', 'true');
       if (!entry.video) art.append(element('span', 'kind', kind(entry)));
       art.append(element('span', 'glyph', glyph(entry)), element('span', 'badge', !entry.directory && entry.watched ? '✓ Watched' : ''));
-      if (state.section === 'movies') poster(art, entry.metadata);
-      button.append(art, element('span', 'entry-name', state.section === 'movies' && entry.metadata ? entry.metadata.title : entry.name));
-      if (state.section === 'movies' && state.view === 'grid') {
+      if (state.section !== 'folders') poster(art, entry.metadata);
+      button.append(art, element('span', 'entry-name', state.section !== 'folders' && entry.metadata ? entry.metadata.title : entry.name));
+      if (state.section !== 'folders' && state.view === 'grid') {
         const parts = movieHighlights(entry.metadata);
         if (parts.length) {
           const highlights = element('span', 'movie-highlights');
@@ -239,7 +241,7 @@
           button.setAttribute('aria-label', `${entryLabel}, ${parts.map(part => part.label).join(', ')}`);
         }
       }
-      button.append(element('span', 'entry-meta', entry.directory ? 'Folder · Open to browse' : `${state.section === 'movies' && entry.metadata?.year ? entry.metadata.year + ' · ' : ''}${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
+      button.append(element('span', 'entry-meta', entry.tvShow ? `${entry.progressWatched} / ${entry.total} present episodes watched` : entry.directory ? 'Folder · Open to browse' : `${state.section !== 'folders' && entry.metadata?.year ? entry.metadata.year + ' · ' : ''}${state.section === 'tv-shows' ? 'Unrecognized · ' : ''}${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
       button.addEventListener('click', () => open(entry));
       const card = element('div', 'entry-card');
       card.append(button);
@@ -264,10 +266,10 @@
       const card = [...container.children].find(card => card.children[0].dataset.id === focused);
       (focusedToggle ? card?.children[1] : card?.children[0])?.focus();
     }
-    text('count', `${state.listing.entries.length} ${state.listing.entries.length === 1 ? 'item' : 'items'} ${state.section === 'movies' ? 'in your library' : 'in this folder'}${query || state.watched !== 'all' ? ` · ${entries.length} shown` : ''}`);
+    text('count', `${state.listing.entries.length} ${state.listing.entries.length === 1 ? 'item' : 'items'} ${state.section !== 'folders' ? 'in your library' : 'in this folder'}${query || state.watched !== 'all' ? ` · ${entries.length} shown` : ''}`);
     show('empty', entries.length === 0);
     const filtered = Boolean(query || state.watched !== 'all');
-    text('empty-title', filtered ? 'No matching files' : state.section === 'movies' ? (state.catalog?.scanning ? 'Scanning for movies…' : 'No movies yet') : 'This folder is empty');
+    text('empty-title', filtered ? 'No matching files' : state.section === 'tv-shows' ? 'No TV shows or unrecognized videos' : state.section !== 'folders' ? (state.catalog?.scanning ? 'Scanning for movies…' : 'No movies yet') : 'This folder is empty');
     text('empty-description', filtered ? 'Try another filter. Watched filters show files only, not folders.' : 'Files will appear here when they are added to your server.');
     show('clear-filter', filtered);
   }
@@ -305,7 +307,7 @@
   }
 
   function goToParent() {
-    if (state.busy || state.section === 'movies') return;
+    if (state.busy || state.section !== 'folders') return;
     const parent = state.listing?.breadcrumbs.at(-2);
     if (parent) browse(parent.id);
   }
@@ -324,17 +326,22 @@
     const entry = state.selected;
     if (!entry) return;
     screens();
-    text('back', state.section === 'movies' ? '← Back to Movies' : '← Back to folder');
+    text('back', state.section === 'tv-shows' ? '← Back to TV Shows' : state.section === 'movies' ? '← Back to Movies' : '← Back to folder');
+    renderEpisodes(entry);
+    document.querySelector?.('.detail-playback')?.toggleAttribute?.('hidden', Boolean(entry.tvShow));
+    document.querySelector?.('.detail-watch')?.toggleAttribute?.('hidden', Boolean(entry.tvShow));
+    document.querySelector?.('.detail-file')?.toggleAttribute?.('hidden', Boolean(entry.tvShow));
     text('detail-name', entry.metadata?.title || entry.name);
     text('detail-filename', entry.name);
     renderMovieMetadata(entry.metadata);
-    show('identification', state.section === 'movies');
-    text('identify', entry.metadata ? 'Reidentify movie' : 'Identify movie');
+    show('identification', state.section === 'movies' || Boolean(entry.tvShow));
+    text('identify', `${entry.metadata ? 'Reidentify' : 'Identify'} ${entry.tvShow ? 'show' : 'movie'}`);
     $('identify').disabled = state.busy || !state.tmdbConfigured;
     show('unidentify', Boolean(entry.metadata));
     text('tmdb-note', state.tmdbConfigured ? '' : 'Movie identification is unavailable. Set ARAG_TMDB_TOKEN in the server environment and restart Arag.');
     text('detail-art', glyph(entry));
     poster($('detail-art'), entry.metadata);
+    if (entry.tvShow && entry.metadata?.id) $('detail-tmdb').href = `https://www.themoviedb.org/tv/${entry.metadata.id}`;
     text('detail-size', size(entry.size));
     text('detail-type', kind(entry));
     text('detail-watched', entry.watched ? '✓ Watched' : 'Unwatched');
@@ -396,7 +403,97 @@
     }, session);
   }
 
+  function tvCatalog(value) {
+    if (!value || !Array.isArray(value.shows) || !Array.isArray(value.unrecognized)) throw new Error('The server returned an invalid TV catalog.');
+    const shows = value.shows.map(show => {
+      if (typeof show.id !== 'string' || typeof show.name !== 'string' || !Array.isArray(show.seasons)) throw new Error('The server returned an invalid TV show.');
+      const episodes = show.seasons.flatMap(season => {
+        if (!Array.isArray(season.episodes)) throw new Error('The server returned invalid episodes.');
+        listing({ name: '', breadcrumbs: [{ id: '', name: '' }], entries: season.episodes });
+        return season.episodes;
+      });
+      return { ...show, tvShow: true, directory: false, video: false, size: 0, total: episodes.length, progressWatched: episodes.filter(episode => episode.watched).length, watched: episodes.length > 0 && episodes.every(episode => episode.watched) };
+    });
+    return { ...value, entries: [...shows, ...value.unrecognized] };
+  }
+
+  async function enterTV(signal, current) {
+    state.section = 'tv-shows';
+    state.selected = null;
+    state.catalog = null;
+    $('filter').value = '';
+    renderCatalog({ source: '', scanning: false, scanned: 0, error: '', updated: '', entries: [], shows: [], unrecognized: [] });
+    text('empty-title', 'Loading TV shows…');
+    const value = await request('tv-shows', undefined, signal);
+    if (current()) renderCatalog(value);
+  }
+
+  function renderEpisodes(entry) {
+    const container = $('tv-episodes');
+    container.hidden = !entry.tvShow;
+    if (!entry.tvShow) return;
+    const focused = document.activeElement?.dataset.episode;
+    const expanded = new Set([...container.querySelectorAll('details[open]')].map(node => node.dataset.season));
+    container.replaceChildren();
+    container.hidden = !entry.tvShow;
+    if (!entry.tvShow) return;
+    container.append(element('h2', '', 'Present episodes'), element('p', 'footnote', `${entry.progressWatched} / ${entry.total} present episodes watched. Only files on your server are listed.`));
+    for (const season of entry.seasons) {
+      const group = element('details', 'tv-season');
+      group.dataset.season = String(season.number);
+      group.open = expanded.has(String(season.number)) || (container.dataset.show !== entry.id && entry.seasons.length === 1);
+      group.append(element('summary', '', `Season ${season.number} · ${season.episodes.filter(item => item.watched).length} / ${season.episodes.length} watched`));
+      if (season.episodes.length) {
+        const allWatched = season.episodes.every(episode => episode.watched);
+        const toggle = element('button', 'tv-season-watched', allWatched ? 'Mark season as unwatched' : 'Mark season as watched');
+        toggle.type = 'button';
+        toggle.dataset.seasonWatched = String(season.number);
+        toggle.setAttribute('aria-label', `${toggle.textContent}: Season ${season.number}`);
+        toggle.setAttribute('aria-pressed', String(allWatched));
+        toggle.disabled = state.busy;
+        toggle.addEventListener('click', () => setSeasonWatched(entry.id, season.number, !allWatched));
+        group.append(toggle);
+      }
+      for (const episode of season.episodes) {
+        const row = element('div', 'tv-episode');
+        row.append(element('span', '', `E${episode.episode} · ${episode.name}`));
+        const play = element('button', '', '▶ Play');
+        play.dataset.episode = episode.id;
+        play.disabled = state.busy;
+        play.addEventListener('click', () => action('Opening IINA…', async (signal, current) => {
+          const result = await request('tv-shows/play', { id: episode.id }, signal);
+          if (result?.ok !== true) throw new Error('Playback could not be confirmed.');
+          if (current()) toast('Opened in IINA');
+        }));
+        const watched = element('button', '', episode.watched ? '✓ Watched' : 'Mark watched');
+        watched.setAttribute('aria-pressed', String(episode.watched));
+        watched.setAttribute('aria-label', `${episode.watched ? 'Mark unwatched' : 'Mark watched'}: ${episode.name}`);
+        watched.disabled = state.busy;
+        watched.addEventListener('click', () => setWatched(episode));
+        row.append(play, watched);
+        group.append(row);
+      }
+      container.append(group);
+    }
+    [...container.querySelectorAll('[data-episode]')].find(node => node.dataset.episode === focused)?.focus();
+    container.dataset.show = entry.id;
+  }
+
+  async function setSeasonWatched(id, season, watched) {
+    if (state.busy) return;
+    await action('Updating season watch status…', async (signal, current) => {
+      const value = await request('tv-shows/season-watched', { id, season, watched }, signal);
+      if (!current()) return;
+      renderCatalog(value);
+      toast(watched ? 'Season marked as watched' : 'Season marked as unwatched');
+    });
+    if (state.section === 'tv-shows' && state.selected?.id === id) {
+      [...$('tv-episodes').querySelectorAll('summary, button')].find(node => node.dataset.seasonWatched === String(season))?.focus();
+    }
+  }
+
   function catalog(value) {
+    if (state.section === 'tv-shows') value = tvCatalog(value);
     if (!value || typeof value.source !== 'string' || typeof value.scanning !== 'boolean' || !Number.isFinite(value.scanned) || typeof value.error !== 'string' || typeof value.updated !== 'string' || !Array.isArray(value.entries)) throw new Error('The server returned an invalid movie catalog.');
     listing({ name: 'Movies', breadcrumbs: [{ id: '', name: 'Movies' }], entries: value.entries });
     const job = value.identification || {};
@@ -408,19 +505,19 @@
   }
 
   function sectionUI() {
-    const movie = state.section === 'movies';
+    const movie = state.section !== 'folders';
     show('movie-sort-control', movie);
     $('movie-sort').value = state.movieSort;
-    for (const id of ['movies', 'root']) {
-      if ((id === 'movies') === movie) $(id).setAttribute('aria-current', 'page');
+    for (const id of ['movies', 'tv-shows', 'root']) {
+      if (id === (state.section === 'folders' ? 'root' : state.section)) $(id).setAttribute('aria-current', 'page');
       else $(id).removeAttribute('aria-current');
     }
     show('breadcrumbs', !movie);
     show('movie-status', false);
     if (movie) show('parent', false);
     text('refresh', movie ? 'Sync library' : 'Refresh');
-    text('filter-label', movie ? 'Filter movies' : 'Filter this folder');
-    $('filter').placeholder = movie ? 'Filter movies' : 'Filter this folder';
+    text('filter-label', movie ? (state.section === 'tv-shows' ? 'Filter shows and unrecognized videos' : 'Filter movies') : 'Filter this folder');
+    $('filter').placeholder = movie ? (state.section === 'tv-shows' ? 'Filter shows and unrecognized videos' : 'Filter movies') : 'Filter this folder';
     $('entries').setAttribute('aria-label', movie ? 'Movies' : 'Folder contents');
   }
 
@@ -429,12 +526,12 @@
     observeSync(state.catalog.sync);
     if (typeof value.tmdbConfigured === 'boolean') state.tmdbConfigured = value.tmdbConfigured;
     if (state.selected) {
-      state.selected = value.entries.find((entry) => entry.id === state.selected.id) || state.selected;
+      state.selected = state.catalog.entries.find((entry) => entry.id === state.selected.id) || state.selected;
       renderDetail();
     }
-    state.listing = { entries: value.entries.filter((entry) => entry.video && !entry.directory) };
+    state.listing = { entries: state.catalog.entries.filter((entry) => (entry.video || entry.tvShow) && !entry.directory) };
     sectionUI();
-    text('folder-title', 'Movies');
+    text('folder-title', state.section === 'tv-shows' ? 'TV Shows' : 'Movies');
     text('movie-status', `${value.scanning ? 'Scanning · ' : ''}${value.scanned} folders checked · ${state.listing.entries.length} videos · Source: ${value.source}${value.error ? ` · Scan error: ${value.error}. Try Scan / Refresh library again.` : ''}`);
     renderEntries();
     screens();
@@ -449,14 +546,14 @@
 
   function schedulePoll() {
     clearTimeout(state.pollTimer);
-    if (!state.connected || state.section !== 'movies' || !(libraryActive()) || state.busy || identifying) return;
+    if (!state.connected || state.section === 'folders' || !(libraryActive()) || state.busy || identifying) return;
     const epoch = state.movieEpoch;
     state.pollTimer = setTimeout(async () => {
       const controller = new AbortController();
       state.pollController = controller;
       const timeout = setTimeout(() => controller.abort(), 15000);
       try {
-        const value = catalog(await request('movies', undefined, controller.signal));
+        const value = catalog(await request(state.section, undefined, controller.signal));
         if (epoch === state.movieEpoch && !state.busy) renderCatalog(value);
       } catch (error) {
         if (epoch === state.movieEpoch) text('sync-message', 'Could not refresh library progress. Retrying…');
@@ -469,6 +566,7 @@
 
   async function enterMovies(signal, current) {
     state.section = 'movies';
+    state.catalog = null;
     state.selected = null;
     $('filter').value = '';
     renderCatalog(state.catalog || { source: '', scanning: false, scanned: 0, error: '', updated: '', entries: [] });
@@ -483,9 +581,9 @@
   }
 
   function syncLibrary(stop = false) {
-    if (state.section !== 'movies' || state.busy || (!stop && libraryActive())) return;
+    if (state.section === 'folders' || state.busy || (!stop && libraryActive())) return;
     action(stop ? 'Stopping library sync…' : 'Starting library sync…', async (signal, current) => {
-      const value = catalog(await request(stop ? (state.catalog?.identification?.refreshing ? 'movies/identify-stop' : 'movies/sync-stop') : 'movies/sync', {}, signal));
+      const value = catalog(await request(stop ? (state.catalog?.identification?.refreshing ? 'movies/identify-stop' : `${state.section}/sync-stop`) : `${state.section}/sync`, {}, signal));
       if (current()) {
         if (value.sync.id) observedSyncs.add(value.sync.id);
         renderCatalog(value);
@@ -533,11 +631,11 @@
     searchController = controller;
     const timeout = setTimeout(() => controller.abort(), 30000);
     $('identify-results').replaceChildren();
-    text('identify-status', 'Searching movies…');
+    text('identify-status', state.section === 'tv-shows' ? 'Searching TV shows…' : 'Searching movies…');
     const body = { id: state.selected.id };
     if (!initial) { body.query = $('identify-query').value.trim(); body.year = $('identify-year').value.trim(); }
     try {
-      const data = await request('movies/search', body, controller.signal);
+      const data = await request(`${state.section}/search`, body, controller.signal);
       if (epoch !== searchEpoch || !identifying) return;
       if (typeof data.query !== 'string' || typeof data.year !== 'string' || !Array.isArray(data.results)) throw new Error('The server returned invalid search results.');
       if (initial) { $('identify-query').value = data.query; $('identify-year').value = data.year; }
@@ -560,7 +658,7 @@
   function associate(endpoint, tmdbId) {
     const id = state.selected.id;
     action('Updating movie identification…', async (signal, current) => {
-      const value = catalog(await request(`movies/${endpoint}`, { id, ...(tmdbId === undefined ? {} : { tmdbId }) }, signal));
+      const value = catalog(await request(`${state.section}/${endpoint}`, { id, ...(tmdbId === undefined ? {} : { tmdbId }) }, signal));
       if (!current()) return;
       renderCatalog(value);
       if (identifying) closeIdentification();
@@ -651,8 +749,16 @@
   });
   $('root').addEventListener('click', () => browse(''));
   $('parent').addEventListener('click', goToParent);
+  $('tv-scan').addEventListener('click', () => {
+    if (state.section !== 'tv-shows' || libraryActive()) return;
+    action('Scanning TV files…', async (signal, current) => {
+      const value = await request('tv-shows/scan', {}, signal);
+      if (current()) renderCatalog(value);
+    });
+  });
+  $('tv-shows').addEventListener('click', () => action('Loading TV shows…', enterTV));
   $('movies').addEventListener('click', () => action('Loading movies…', enterMovies));
-  $('refresh').addEventListener('click', () => state.section === 'movies' ? syncLibrary() : browse(state.listing.breadcrumbs.at(-1).id));
+  $('refresh').addEventListener('click', () => state.section !== 'folders' ? syncLibrary() : browse(state.listing.breadcrumbs.at(-1).id));
   $('back').addEventListener('click', back);
   $('retry').addEventListener('click', () => state.retry?.());
   $('dismiss-error').addEventListener('click', () => { show('error', false); state.retry = null; });
@@ -660,7 +766,7 @@
     const entry = state.selected;
     if (!entry?.video) return;
     action('Opening IINA…', async (signal, current) => {
-      const data = await request(state.section === 'movies' ? 'movies/play' : 'play', { id: entry.id }, signal);
+      const data = await request(state.section !== 'folders' ? `${state.section}/play` : 'play', { id: entry.id }, signal);
       if (data?.ok !== true) throw new Error('Playback could not be confirmed.');
       if (current()) toast('Opened in IINA');
     }); // Never automatically repeat a playback request.
@@ -669,11 +775,11 @@
     if (!entry) return;
     const watched = !entry.watched;
     action('Updating watch status…', async (signal, current) => {
-      const movie = state.section === 'movies';
-      const result = await request(movie ? 'movies/watched' : 'watched', { id: entry.id, watched }, signal);
+      const movie = state.section !== 'folders';
+      const result = await request(movie ? `${state.section}/watched` : 'watched', { id: entry.id, watched }, signal);
       const data = movie ? catalog(result) : listing(result);
       if (!current()) return;
-      if (!quick) state.selected = data.entries.find((item) => item.id === entry.id) || null;
+      if (!quick && !state.selected?.tvShow) state.selected = data.entries.find((item) => item.id === entry.id) || null;
       if (movie) renderCatalog(data); else renderListing(data);
       if (!quick) renderDetail();
       if (quick) {
@@ -700,6 +806,13 @@
   document.addEventListener('keydown', (event) => {
     if (identifying || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.busy || !state.connected || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     if (state.selected) {
+      if (state.selected.tvShow && ['ArrowDown', 'j', 'ArrowUp', 'k', 'ArrowRight', 'l', 'ArrowLeft', 'h'].includes(event.key)) {
+        const nodes = [...$('tv-episodes').querySelectorAll('summary, button')];
+        const index = nodes.indexOf(document.activeElement);
+        event.preventDefault();
+        nodes[Math.max(0, Math.min(nodes.length - 1, index + (['ArrowDown', 'j', 'ArrowRight', 'l'].includes(event.key) ? 1 : -1)))]?.focus();
+        return;
+      }
       if (event.key === 'Escape' || event.key === 'Backspace' || event.key === 'h') { event.preventDefault(); back(); }
       return;
     }

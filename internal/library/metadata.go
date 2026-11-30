@@ -237,6 +237,11 @@ func (b *Browser) Poster(ctx context.Context, path string) ([]byte, string, erro
 		}
 	}
 	if b.session == nil || b.provider == nil || !tmdb.ValidPosterPath(path) || !allowed {
+		if b.session != nil && b.tv != nil {
+			t := b.tv
+			b.mu.Unlock()
+			return t.Poster(ctx, path)
+		}
 		b.mu.Unlock()
 		return nil, "", ErrMetadataInvalid
 	}

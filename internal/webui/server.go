@@ -131,6 +131,7 @@ type action struct {
 	Query   string `json:"query"`
 	Year    string `json:"year"`
 	TMDBID  int    `json:"tmdbId"`
+	Season  *int   `json:"season"`
 }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
@@ -146,6 +147,19 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", contentType)
 		_, _ = w.Write(data)
+		return
+	}
+	if r.URL.Path == "/api/tv-shows" {
+		if r.Method != http.MethodGet {
+			fail(w, 405, "Method not allowed.")
+			return
+		}
+		catalog, err := s.browser.TVShows()
+		if err != nil {
+			fail(w, 400, publicError(err))
+			return
+		}
+		respond(w, catalog)
 		return
 	}
 	if r.URL.Path == "/api/movies" {
@@ -196,6 +210,29 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/tv-shows/scan":
+			result, err = s.browser.ScanTVShows()
+		case "/api/tv-shows/sync":
+			result, err = s.browser.SyncTVShows()
+		case "/api/tv-shows/sync-stop":
+			result, err = s.browser.StopTVSync()
+		case "/api/tv-shows/play":
+			err = s.browser.PlayEpisode(input.ID)
+			result = map[string]bool{"ok": true}
+		case "/api/tv-shows/watched":
+			result, err = s.browser.SetEpisodeWatched(input.ID, input.Watched)
+		case "/api/tv-shows/season-watched":
+			if input.Season == nil {
+				fail(w, 400, "A season number is required.")
+				return
+			}
+			result, err = s.browser.SetSeasonWatched(input.ID, *input.Season, input.Watched)
+		case "/api/tv-shows/search":
+			result, err = s.browser.SearchTVShows(r.Context(), input.ID, input.Query, input.Year)
+		case "/api/tv-shows/identify":
+			result, err = s.browser.IdentifyTVShow(r.Context(), input.ID, input.TMDBID)
+		case "/api/tv-shows/unidentify":
+			result, err = s.browser.UnidentifyTVShow(input.ID)
 		case "/api/movies/identify-missing":
 			result, err = s.browser.StartIdentification()
 		case "/api/movies/metadata/refresh":

@@ -34,6 +34,10 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
     focus() { document.activeElement = this; }
     showModal() { this.open = true; }
     close() { this.open = false; }
+    querySelectorAll(selector) {
+      const descendants = this.children.flatMap(node => [node, ...node.querySelectorAll('*')]);
+      return descendants.filter(node => selector === '*' || (selector === 'details[open]' && node.tag === 'details' && node.open) || (selector === '[data-episode]' && node.dataset.episode) || (selector === 'summary, button' && ['summary', 'button'].includes(node.tag)));
+    }
     closest(selector) { return selector === '#entries .entry' && this.dataset.id ? this : null; }
   }
   const item = { id: 'movie', name: 'Actual filename.mkv', video: true, directory: false, watched: false, size: 12 };
@@ -155,19 +159,19 @@ test('Movies lifecycle, polling, detail routes and folder failure recovery', asy
   assert.equal(calls.at(-1), 'browse');
 });
 
-test('Movie grid artwork uses responsive portrait proportions without changing folder or list artwork', () => {
+test('Movie and TV grids share portrait proportions without changing folder or list artwork', () => {
   const css = fs.readFileSync(`${__dirname}/assets/style.css`, 'utf8');
-  const rule = css.match(/\.entries\.grid\[data-section="movies"\] \.art\{([^}]+)\}/);
-  assert.ok(rule, 'Portrait artwork must be scoped to the Movies grid');
+  const rule = css.match(/\.entries\.grid\[data-section="movies"\] \.art,\.entries\.grid\[data-section="tv-shows"\] \.art\{([^}]+)\}/);
+  assert.ok(rule, 'Portrait artwork must be shared by Movies and TV grids only');
   assert.match(rule[1], /height:auto(?:;|$)/);
   assert.match(rule[1], /aspect-ratio:2\/3(?:;|$)/);
   assert.match(css, /\.entries\.grid\{[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
 });
 
-test('Movie grid adds five and six columns on desktop without changing folder grids', () => {
+test('Movie and TV grids share five and six columns on desktop without changing folder grids', () => {
   const css = fs.readFileSync(`${__dirname}/assets/style.css`, 'utf8');
   for (const [width, columns] of [[1100, 5], [1400, 6]]) {
-    assert.ok(css.includes(`@media(min-width:${width}px){.entries.grid[data-section="movies"]{grid-template-columns:repeat(${columns},minmax(0,1fr))}}`));
+    assert.ok(css.includes(`@media(min-width:${width}px){.entries.grid[data-section="movies"],.entries.grid[data-section="tv-shows"]{grid-template-columns:repeat(${columns},minmax(0,1fr))}}`));
   }
   assert.match(css, /@media\(max-width:900px\)[\s\S]*?\.entries\.grid\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(css, /@media\(max-width:600px\)[\s\S]*?\.entries\.grid\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
@@ -248,11 +252,16 @@ async function identificationHarness(configured = true) {
     focus() { document.activeElement = this; }
     showModal() { this.open = true; }
     close() { this.open = false; }
+    querySelectorAll(selector) {
+      const descendants = this.children.flatMap(node => [node, ...node.querySelectorAll('*')]);
+      return descendants.filter(node => selector === '*' || (selector === 'details[open]' && node.tag === 'details' && node.open) || (selector === '[data-episode]' && node.dataset.episode) || (selector === 'summary, button' && ['summary', 'button'].includes(node.tag)));
+    }
     closest(selector) { return selector === '#entries .entry' && this.dataset.id ? this : null; }
   }
   const item = { id: 'file', name: 'Original.Release.mkv', video: true, directory: false, watched: false, size: 100 };
   const movie = { id: 7, title: 'Different title', year: '1999', overview: 'A synopsis.', posterPath: '/a b.jpg' };
   let catalog = { source: 'films', scanning: true, scanned: 1, error: '', updated: 'now', tmdbConfigured: configured, entries: [item] };
+  let tvCatalog = null;
   const queue = [];
   const response = (data, ok = true) => ({ ok, json: async () => data });
   const context = { document, URL, AbortController, Intl, console,
@@ -265,6 +274,17 @@ async function identificationHarness(configured = true) {
       calls.push({ path, body, options });
       if (body) assert.equal(options.headers['X-Arag-CSRF'], 'csrf');
       if (path === 'session') return response({ csrf: 'csrf', connected: true, tmdbConfigured: configured, directory: { name: 'Root', breadcrumbs: [{ id: '', name: 'Root' }], entries: [] } });
+      if (path === 'tv-shows') return response(tvCatalog);
+      if (path === 'tv-shows/play') return response({ ok: true });
+      if (path === 'tv-shows/season-watched') {
+        if (queue.length) return queue.shift()(options);
+        for (const show of tvCatalog.shows) for (const season of show.seasons) if (show.id === body.id && season.number === body.season) for (const episode of season.episodes) episode.watched = body.watched;
+        return response(tvCatalog);
+      }
+      if (path === 'tv-shows/watched') {
+        for (const show of tvCatalog.shows) for (const season of show.seasons) for (const episode of season.episodes) if (episode.id === body.id) episode.watched = body.watched;
+        return response(tvCatalog);
+      }
       if (path === 'movies') return response(catalog);
       if (path === 'movies/sync' || path === 'movies/sync-stop') {
         assert.deepEqual(body, {});
@@ -293,6 +313,7 @@ async function identificationHarness(configured = true) {
   const get = id => document.getElementById(id);
   get('entries').children[0].children[0].click();
   return { get, calls, timers, handlers, queue, response, settle, document, movie, item,
+    setTV(value) { tvCatalog = value; },
     setCatalog(value) { catalog = { ...catalog, ...value }; },
     async poll() { const entry = [...timers].find(([, t]) => t.ms === 1000); assert.ok(entry); timers.delete(entry[0]); await entry[1].fn(); await settle(); }
   };
@@ -562,4 +583,84 @@ test('metadata refresh cannot start without TMDB configuration', async () => {
   const before = h.calls.length;
   h.get('refresh-metadata').click(); await h.settle();
   assert.equal(h.calls.length, before);
+});
+
+
+test('TV navigation opens seasons, supports episode keyboard controls, watched and playback, and unknown videos', async () => {
+  const h = await identificationHarness();
+  const episode = { ...h.item, id: 'episode', name: 'Example.S01E02.mkv', season: 1, episode: 2 };
+  const unknown = { ...h.item, id: 'unknown', name: 'Unparsed video.mkv' };
+  h.setTV({ source: 'series', scanning: false, scanned: 1, updated: 'now', error: '', tmdbConfigured: true, entries: [episode, unknown], shows: [{ id: 'show', name: 'Example', total: 1, watched: 0, seasons: [{ number: 1, episodes: [episode] }] }], unrecognized: [unknown] });
+  h.get('tv-shows').click(); await h.settle();
+  assert.equal(h.calls.at(-1).path, 'tv-shows');
+  assert.equal(h.get('folder-title').textContent, 'TV Shows');
+  const cards = h.get('entries').children;
+  assert.equal(cards.length, 2);
+  assert.match(cards[0].children[0].children.at(-1).textContent, /0 \/ 1 present episodes watched/);
+  cards[0].children[0].click();
+  const container = h.get('tv-episodes');
+  assert.equal(container.hidden, false);
+  const controls = container.querySelectorAll('summary, button');
+  assert.match(controls[0].textContent, /Season 1/);
+  const key = value => h.handlers.keydown({ key: value, target: h.document.activeElement, preventDefault() {} });
+  controls[0].focus(); key('ArrowDown');
+  assert.equal(h.document.activeElement, controls[1]);
+  key('j'); assert.equal(h.document.activeElement, controls[2]);
+  key('k'); assert.equal(h.document.activeElement, controls[1]);
+  key('ArrowUp'); assert.equal(h.document.activeElement, controls[0]);
+  controls[2].click(); await h.settle();
+  assert.equal(h.calls.at(-1).path, 'tv-shows/play');
+  assert.deepEqual(h.calls.at(-1).body, { id: 'episode' });
+  controls[3].click(); await h.settle();
+  assert.equal(h.calls.at(-1).path, 'tv-shows/watched');
+  assert.deepEqual(h.calls.at(-1).body, { id: 'episode', watched: true });
+  assert.match(container.children[1].textContent, /1 \/ 1 present episodes watched/);
+  h.get('back').click();
+  const unknownCard = h.get('entries').children.find(card => card.children[0].dataset.id === 'unknown');
+  assert.match(unknownCard.children[0].children.at(-1).textContent, /Unrecognized/);
+  unknownCard.children[0].click();
+  assert.equal(container.hidden, true);
+  assert.equal(h.get('detail-name').textContent, unknown.name);
+  assert.equal(h.get('identification').hidden, true);
+  h.get('play').click(); await h.settle();
+  assert.deepEqual(h.calls.at(-1).body, { id: 'unknown' });
+  assert.equal(h.calls.at(-1).path, 'tv-shows/play');
+});
+
+test('season watched toggles present episodes, preserves expansion and focus, and reports failure', async () => {
+  const h = await identificationHarness();
+  const episodes = [ { ...h.item, id: 'one', watched: true }, { ...h.item, id: 'two', watched: false } ];
+  h.setTV({ source: 'series', scanning: false, scanned: 1, updated: 'now', error: '', shows: [{ id: 'show', name: 'Example', seasons: [{ number: 1, episodes }, { number: 2, episodes: [] }] }], unrecognized: [] });
+  h.get('tv-shows').click(); await h.settle();
+  h.get('entries').children[0].children[0].click();
+  const container = h.get('tv-episodes');
+  const group = () => container.children[2];
+  const toggle = () => group().children[1];
+  group().open = true;
+  assert.equal(toggle().textContent, 'Mark season as watched');
+  assert.equal(container.children[3].children.length, 1, 'empty seasons have no action');
+  for (const watched of [true, false]) {
+    toggle().focus(); toggle().click(); await h.settle();
+    assert.deepEqual(h.calls.at(-1).body, { id: 'show', season: 1, watched });
+    assert.equal(h.calls.at(-1).options.method, 'POST');
+    assert.equal(h.calls.at(-1).path, 'tv-shows/season-watched');
+    assert.ok(episodes.every(episode => episode.watched === watched));
+    assert.equal(toggle().attributes['aria-pressed'], String(watched));
+    assert.equal(h.document.activeElement, toggle());
+    assert.equal(group().open, true);
+    assert.match(h.get('toast').textContent, /Season marked/);
+  }
+  let finish;
+  h.queue.push(() => new Promise(resolve => { finish = resolve; }));
+  toggle().focus(); toggle().click(); await h.settle();
+  const count = h.calls.length;
+  toggle().click(); await h.settle();
+  assert.equal(h.calls.length, count, 'busy actions cannot submit twice');
+  finish(h.response({ error: 'Season update failed' }, false)); await h.settle();
+  assert.equal(h.get('error').hidden, false);
+  assert.equal(h.get('error-text').textContent, 'Season update failed');
+  assert.equal(toggle().textContent, 'Mark season as watched');
+  assert.equal(toggle().disabled, false);
+  assert.equal(h.document.activeElement, toggle());
+  assert.equal(group().open, true);
 });

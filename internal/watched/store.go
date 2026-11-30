@@ -82,20 +82,33 @@ func (s *Store) IDs() []string {
 
 // Set marks an identifier as watched or removes its watched state.
 func (s *Store) Set(identifier string, isWatched bool) error {
+	return s.SetMany([]string{identifier}, isWatched)
+}
+
+// SetMany atomically updates identifiers with one persistence write. Failed
+// validation or persistence leaves the in-memory history unchanged.
+func (s *Store) SetMany(identifiers []string, isWatched bool) error {
 	if s == nil {
 		return errors.New("watched history is unavailable")
 	}
-	if identifier == "" {
-		return errors.New("watched identifier is empty")
+	for _, identifier := range identifiers {
+		if identifier == "" {
+			return errors.New("watched identifier is empty")
+		}
+	}
+	if len(identifiers) == 0 {
+		return nil
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := cloneIdentifiers(s.watched)
-	if isWatched {
-		next[identifier] = struct{}{}
-	} else {
-		delete(next, identifier)
+	for _, identifier := range identifiers {
+		if isWatched {
+			next[identifier] = struct{}{}
+		} else {
+			delete(next, identifier)
+		}
 	}
 	if err := writeFile(s.path, next); err != nil {
 		return err

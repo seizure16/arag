@@ -76,6 +76,8 @@ type Listing struct {
 
 // Browser owns one serialized local browsing session.
 type Browser struct {
+	tv             *Browser
+	tvMode         bool
 	syncProgress   SyncProgress
 	syncGeneration uint64
 	syncWatch      func() bool
@@ -129,6 +131,7 @@ func (b *Browser) Connect(ctx context.Context, config Config) (Listing, error) {
 	b.crumbs = []Crumb{{Name: "WebDAV"}}
 	b.entries = session.Entries
 	b.loadMoviesLocked()
+	b.loadTVLocked()
 	return b.listingLocked(), nil
 }
 
@@ -224,6 +227,11 @@ func (b *Browser) SetWatched(id string, value bool) (Listing, error) {
 func (b *Browser) Close() { b.mu.Lock(); defer b.mu.Unlock(); b.closeLocked() }
 func (b *Browser) closeLocked() {
 	b.stopMoviesLocked()
+	if b.tv != nil {
+		b.tv.mu.Lock()
+		b.tv.closeTVLocked()
+		b.tv.mu.Unlock()
+	}
 	b.posters = nil
 	if b.cancel != nil {
 		b.cancel()

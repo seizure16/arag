@@ -87,3 +87,50 @@ func TestStoreRejectsInvalidDataWithoutOverwritingIt(t *testing.T) {
 		t.Fatal("Open() modified invalid history data")
 	}
 }
+
+func TestSetManyPersistenceAndRollback(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "watched.json")
+	s, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMany([]string{"a", "b", "a"}, true); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(p)
+	if err != nil || strings.Join(reopened.IDs(), ",") != "a,b" {
+		t.Fatalf("reopen: %v %v", reopened, err)
+	}
+	if err := s.SetMany([]string{"c", ""}, true); err == nil {
+		t.Fatal("accepted empty identifier")
+	}
+	if strings.Join(s.IDs(), ",") != "a,b" {
+		t.Fatal("validation changed state")
+	}
+	if err := s.SetMany([]string{"a", "b"}, false); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err = Open(p)
+	if err != nil || len(reopened.IDs()) != 0 {
+		t.Fatal("removals not persisted")
+	}
+	if err := s.SetMany([]string{"a", "b"}, true); err != nil {
+		t.Fatal(err)
+	}
+	// A nonempty directory cannot be replaced by the atomic file rename.
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p, "keep"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMany([]string{"a", "b"}, false); err == nil {
+		t.Fatal("expected persistence failure")
+	}
+	if strings.Join(s.IDs(), ",") != "a,b" {
+		t.Fatal("failure changed state")
+	}
+}

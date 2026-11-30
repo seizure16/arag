@@ -95,8 +95,9 @@ func run(
 	port := flags.Int("port", 0, "local web interface port (0 selects an available port)")
 	tmdbKeychain := flags.Bool("tmdb-keychain", false, "load the TMDB token from the macOS login keychain when no environment token is set")
 	moviesSource := flags.String("movies-source", "films/", "Movies folder relative to the WebDAV root")
+	tvSource := flags.String("tv-shows-source", "series/", "TV Shows folder relative to the WebDAV root")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: arag [-no-browser] [-port PORT] [-movies-source PATH] [-player PLAYER] [-timeout DURATION] [-version]")
+		fmt.Fprintln(stderr, "Usage: arag [-no-browser] [-port PORT] [-movies-source PATH] [-tv-shows-source PATH] [-player PLAYER] [-timeout DURATION] [-version]")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Launches the local web interface. Enter WebDAV credentials in the browser.")
 		fmt.Fprintln(stderr)
@@ -139,16 +140,23 @@ func run(
 			fmt.Fprintln(stderr, "Warning: TMDB token is unavailable from the macOS keychain. Browsing and playback remain available.")
 		}
 	}
-	return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource, token, *port)
+	return runWeb(ctx, stdout, stderr, *noBrowser, *timeout, selectedPlayer, watchHistory, newClient, newPlayer, *moviesSource, token, *port, *tvSource)
 }
 
-func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history library.History, newClient clientFactory, newPlayer playerFactory, moviesSource, tmdbToken string, port int) error {
+func runWeb(ctx context.Context, stdout, stderr io.Writer, noBrowser bool, timeout time.Duration, kind player.Kind, history library.History, newClient clientFactory, newPlayer playerFactory, moviesSource, tmdbToken string, port int, tvSources ...string) error {
 	browser := library.New(ctx, newSessionFactory(timeout, kind, newClient, newPlayer), history)
 	configurationDirectory, err := os.UserConfigDir()
 	if err != nil {
 		return errors.New("could not locate the local catalog directory")
 	}
 	if err := browser.ConfigureMovies(moviesSource, filepath.Join(configurationDirectory, "arag", "catalog")); err != nil {
+		return err
+	}
+	tvSource := "series/"
+	if len(tvSources) > 0 {
+		tvSource = tvSources[0]
+	}
+	if err := browser.ConfigureTVShows(tvSource, filepath.Join(configurationDirectory, "arag", "tv-catalog")); err != nil {
 		return err
 	}
 	browser.ConfigureMetadata(tmdb.New(tmdbToken))

@@ -32,6 +32,12 @@ are not saved. Your catalog and watched status are saved locally.
 
 - **Folders**: browse your server and filter the current directory.
 - **Movies**: browse videos under `films/`, relative to your WebDAV root.
+- **TV Shows**: recursively scan `series/` and browse shows, seasons, and episodes.
+  Episode names using `S01E03` or `1x03` are grouped locally, including seasons in
+  separate folders. Unrecognized videos remain accessible. Mark episodes watched
+  manually, individually or for a whole season; season actions affect only episodes
+  currently present. Progress counts only episodes present in your catalog, not all aired episodes.
+  TMDB identification and manual corrections are independent of Movies.
 - **Sync library**: update the catalog and identify missing movies when TMDB is configured.
 - Open a movie and select **Play in IINA**. Mark it watched manually.
 - Correct a match with **Reidentify movie**. Use **Library options → Refresh movie metadata**
@@ -42,6 +48,11 @@ To use a different movie folder:
 ```bash
 go run ./cmd/arag -movies-source 'media/films/'
 ```
+
+Use `-tv-shows-source 'media/series/'` to select a different TV source relative
+to the WebDAV root. Scanning and identification never rename, move, or modify
+remote files: all grouping and associations stay in the local catalog, so seeded
+torrents are left untouched.
 
 Add `-no-browser` to print the local address without opening it. Use `-help`
 for all options. To build a reusable binary: `go build -o ./bin/arag ./cmd/arag`,

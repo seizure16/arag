@@ -329,6 +329,9 @@ func (b *Browser) scanMovies(ctx context.Context, reader Reader, root url.URL, g
 			retained[key] = tmdb.CloneMovie(movie)
 		}
 	}
+	if b.tvMode {
+		retainTVMetadata(root.Path, m.entries, result, m.metadata, retained)
+	}
 	if err := saveMovies(m.file, &root, result, updated, retained); err != nil {
 		m.problem = "Could not save the catalog locally. The collection is available until disconnect."
 	}

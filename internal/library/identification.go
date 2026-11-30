@@ -83,10 +83,26 @@ func (b *Browser) startIdentificationLocked() (Catalog, error) {
 		return b.moviesLocked(), nil
 	}
 	entries := []identificationEntry{}
-	for _, e := range b.movies.entries {
-		key := strings.TrimPrefix(e.URL.Path, b.movies.root.Path)
-		if _, ok := b.movies.metadata[key]; !ok {
-			entries = append(entries, identificationEntry{key: key, name: e.Name})
+	if b.tvMode {
+		groups := b.tvGroupsLocked()
+		for _, group := range groups {
+			matched := false
+			for _, key := range group.keys {
+				if _, ok := b.movies.metadata[key]; ok {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				entries = append(entries, identificationEntry{key: group.keys[0], name: group.name})
+			}
+		}
+	} else {
+		for _, e := range b.movies.entries {
+			key := strings.TrimPrefix(e.URL.Path, b.movies.root.Path)
+			if _, ok := b.movies.metadata[key]; !ok {
+				entries = append(entries, identificationEntry{key: key, name: e.Name})
+			}
 		}
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
@@ -235,7 +251,7 @@ func (b *Browser) identifyEntries(ctx context.Context, generation uint64, provid
 			return
 		} else if movie == nil {
 			p.Unmatched++
-		} else if err := b.persistMetadataLocked(entry.key, movie); err != nil {
+		} else if err := b.persistIdentificationMetadataLocked(entry.key, movie); err != nil {
 			p.Error = ErrMetadataSave.Error()
 			b.mu.Unlock()
 			return
