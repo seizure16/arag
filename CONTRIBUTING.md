@@ -52,7 +52,7 @@ available development commands.
 - run network and long-running work asynchronously, cancel obsolete work, and
   prevent stale results from replacing current session state;
 - accompany new WebDAV parsing behavior with XML tests;
-- keep arrow-key navigation when adding `hjkl` shortcuts;
+- preserve arrow-key navigation and discoverable controls;
 - do not communicate information through color alone;
 - keep the player contract independent from IINA.
 

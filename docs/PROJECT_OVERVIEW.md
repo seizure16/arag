@@ -14,11 +14,11 @@ that provider. Custom WebDAV configuration remains available at all times.
 - Provide a local web interface as the sole UI, with embedded assets.
 - Open videos in an external player.
 - Use IINA for the MVP without making it an architectural requirement.
-- Provide fluid keyboard navigation with `hjkl` and the arrow keys.
+- Provide fluid keyboard navigation with the arrow keys.
 
 ## Product principles
 
-- the product must remain usable without Vim knowledge: arrow keys and
+- the product must remain usable with standard keyboard navigation: arrow keys and
   discoverable controls are always available;
 - important information must never be communicated through color alone;
 - errors must explain their cause and, when possible, how to resolve them;

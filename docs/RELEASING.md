@@ -49,7 +49,7 @@ implemented.
    ```
 
 Smoke-test the native binary with `-no-browser`: open its printed loopback
-address, connect through the browser form, browse with arrows and `hjkl`, and
+address, connect through the browser form, browse with arrow keys, and
 validate playback on macOS with IINA. Stop Arag with Ctrl+C. Also run
 `node --test internal/webui/assets_test.cjs` for frontend behavior coverage.
 

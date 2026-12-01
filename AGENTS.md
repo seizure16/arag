@@ -46,7 +46,7 @@ Never store or log a secret in plain text.
 
 Important information must never depend on color alone.
 
-Keep arrow-key navigation in addition to `hjkl` shortcuts.
+Keep arrow-key navigation and discoverable controls.
 
 Write code, identifiers, comments, user-facing text, documentation, and commit
 messages in English.

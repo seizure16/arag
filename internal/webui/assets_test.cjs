@@ -312,7 +312,7 @@ async function identificationHarness(configured = true) {
   await settle();
   const get = id => document.getElementById(id);
   get('entries').children[0].children[0].click();
-  return { get, calls, timers, handlers, queue, response, settle, document, movie, item,
+  return { get, calls, timers, handlers, queue, response, settle, document, movie, item, context,
     setTV(value) { tvCatalog = value; },
     setCatalog(value) { catalog = { ...catalog, ...value }; },
     async poll() { const entry = [...timers].find(([, t]) => t.ms === 1000); assert.ok(entry); timers.delete(entry[0]); await entry[1].fn(); await settle(); }
@@ -586,6 +586,24 @@ test('metadata refresh cannot start without TMDB configuration', async () => {
 });
 
 
+test('Letter keys do not navigate grids or close movie details', async () => {
+  const h = await identificationHarness();
+  const key = value => h.handlers.keydown({ key: value, target: h.document.activeElement, preventDefault() { throw new Error('Letter key must not be handled'); } });
+  h.get('play').focus();
+  for (const letter of ['h', 'j', 'k', 'l']) {
+    key(letter);
+    assert.equal(h.get('detail').hidden, false);
+    assert.equal(h.document.activeElement, h.get('play'));
+  }
+  h.get('back').click();
+  const card = h.get('entries').children[0].children[0];
+  card.focus();
+  for (const letter of ['h', 'j', 'k', 'l']) {
+    key(letter);
+    assert.equal(h.document.activeElement, card);
+  }
+});
+
 test('TV navigation opens seasons, supports episode keyboard controls, watched and playback, and unknown videos', async () => {
   const h = await identificationHarness();
   const episode = { ...h.item, id: 'episode', name: 'Example.S01E02.mkv', season: 1, episode: 2 };
@@ -605,8 +623,11 @@ test('TV navigation opens seasons, supports episode keyboard controls, watched a
   const key = value => h.handlers.keydown({ key: value, target: h.document.activeElement, preventDefault() {} });
   controls[0].focus(); key('ArrowDown');
   assert.equal(h.document.activeElement, controls[1]);
-  key('j'); assert.equal(h.document.activeElement, controls[2]);
-  key('k'); assert.equal(h.document.activeElement, controls[1]);
+  for (const letter of ['h', 'j', 'k', 'l']) {
+    key(letter); assert.equal(h.document.activeElement, controls[1], 'Letter keys must not navigate episode controls');
+  }
+  key('ArrowRight'); assert.equal(h.document.activeElement, controls[2]);
+  key('ArrowLeft'); assert.equal(h.document.activeElement, controls[1]);
   key('ArrowUp'); assert.equal(h.document.activeElement, controls[0]);
   controls[2].click(); await h.settle();
   assert.equal(h.calls.at(-1).path, 'tv-shows/play');
@@ -635,16 +656,21 @@ test('season watched toggles present episodes, preserves expansion and focus, an
   h.get('entries').children[0].children[0].click();
   const container = h.get('tv-episodes');
   const group = () => container.children[2];
-  const toggle = () => group().children[1];
+  const toggle = () => group().children.find(node => node.className === 'tv-season-watched');
   group().open = true;
   assert.equal(toggle().textContent, 'Mark season as watched');
-  assert.equal(container.children[3].children.length, 1, 'empty seasons have no action');
+  assert.equal(group().children[1].tag, 'progress');
+  assert.equal(group().children[1].value, 1);
+  assert.equal(group().children[1].max, 2);
+  assert.match(group().children[1].attributes['aria-valuetext'], /1 \/ 2/);
+  assert.equal(container.children[3].children.filter(node => node.tag === 'button').length, 0, 'empty seasons have no action');
   for (const watched of [true, false]) {
     toggle().focus(); toggle().click(); await h.settle();
     assert.deepEqual(h.calls.at(-1).body, { id: 'show', season: 1, watched });
     assert.equal(h.calls.at(-1).options.method, 'POST');
     assert.equal(h.calls.at(-1).path, 'tv-shows/season-watched');
     assert.ok(episodes.every(episode => episode.watched === watched));
+    assert.equal(group().children[1].value, watched ? 2 : 0);
     assert.equal(toggle().attributes['aria-pressed'], String(watched));
     assert.equal(h.document.activeElement, toggle());
     assert.equal(group().open, true);
@@ -663,4 +689,31 @@ test('season watched toggles present episodes, preserves expansion and focus, an
   assert.equal(toggle().disabled, false);
   assert.equal(h.document.activeElement, toggle());
   assert.equal(group().open, true);
+});
+
+test('detail entrance runs on opening only and respects reduced motion', async () => {
+  const h = await identificationHarness();
+  let entrances = 0;
+  h.get('detail').animate = () => { entrances++; };
+  h.get('back').click();
+  h.get('entries').children[0].children[0].click();
+  assert.equal(entrances, 1);
+  await h.poll();
+  assert.equal(entrances, 1, 'polling must not restart the entrance');
+  h.context.matchMedia = () => ({ matches: true });
+  h.get('back').click();
+  h.get('entries').children[0].children[0].click();
+  assert.equal(entrances, 1, 'reduced motion disables the entrance');
+});
+
+test('poster reveal happens after load and is not replayed for an already loaded poster', async () => {
+  const h = await identificationHarness();
+  h.setCatalog({ entries: [{ ...h.item, metadata: h.movie }] });
+  await h.poll();
+  const poster = h.get('detail-art').children.find(node => node.tag === 'img');
+  assert.equal(poster.dataset.revealed, 'false');
+  poster.emit('load');
+  assert.equal(poster.dataset.revealed, 'true');
+  await h.poll();
+  assert.equal(h.get('detail-art').children.find(node => node.tag === 'img').dataset.revealed, 'true');
 });

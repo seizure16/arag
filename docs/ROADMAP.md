@@ -8,7 +8,7 @@
 - [x] parse `PROPFIND` XML responses
 - [x] normalize URLs and paths returned by the server
 - [x] lazy navigation with `Depth: 1`
-- [x] arrow-key and `hjkl` navigation
+- [x] arrow-key navigation
 - [x] return to the parent directory
 - [x] loading, empty, and error states
 - [x] discoverable web controls and keyboard navigation
@@ -52,4 +52,4 @@
 - [x] no information communicated through color alone
 - [x] distinct errors for invalid URLs, rejected authentication, unavailable
       servers, and invalid WebDAV responses
-- [x] navigation usable without knowing Vim shortcuts
+- [x] navigation using standard keyboard controls

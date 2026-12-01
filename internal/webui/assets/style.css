@@ -24,6 +24,22 @@
 .quick-watched svg{width:16px;height:16px;pointer-events:none}.quick-watched[aria-pressed="true"] svg{stroke-width:2.5}.entry-card .quick-watched::after{content:"";position:absolute;inset:-6px}.entry-card .quick-watched:hover:not(:disabled){background:var(--surface);color:var(--text)}
 
 /* TV progress is textual as well as visual, and counts only present files. */
+.watch-progress{display:block;width:100%;height:5px;margin:10px 0 0;overflow:hidden;border:0;border-radius:4px;appearance:none;background:var(--border);accent-color:var(--sage)}
+.watch-progress::-webkit-progress-bar{background:var(--border);border-radius:4px}
+.watch-progress::-webkit-progress-value{background:var(--sage);border-radius:4px}
+.watch-progress::-moz-progress-bar{background:var(--sage);border-radius:4px}
+.poster[data-revealed="false"]{opacity:0}
+.poster[data-revealed="true"]{opacity:1}
+@media(prefers-reduced-motion:no-preference){
+  .entries.grid .entry .art{transition:transform 160ms ease-out,border-color 160ms ease-out,box-shadow 160ms ease-out}
+  .entries.grid .entry:focus-visible .art{transform:translateY(-3px);box-shadow:0 6px 16px #0003}
+  .poster{transition:opacity 180ms ease-out}
+  .quick-watched,#mark,.tv-season-watched,.tv-episode button{transition:background-color 140ms ease-out,color 140ms ease-out,border-color 140ms ease-out}
+  .quick-watched svg{transition:transform 140ms ease-out}
+  .quick-watched[aria-pressed="true"] svg{transform:scale(1.08)}
+  .watch-progress::-webkit-progress-value{transition:width 180ms ease-out}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.entries.grid .entry:hover:not(:disabled) .art{transform:translateY(-3px);box-shadow:0 6px 16px #0003}}
 .tv-season-watched { min-height: 44px; margin-block: 10px; white-space: normal; }
 .tv-season { margin-block: 16px; border: 1px solid var(--border, #363636); border-radius: 8px; padding: 12px; }
 .tv-season summary { cursor: pointer; font-weight: 600; }

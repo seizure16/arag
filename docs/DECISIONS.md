@@ -227,7 +227,7 @@ The optional `ARAG_TMDB_TOKEN` metadata setting remains independent.
 
 Keep assets embedded and business logic in Go services rather than rendering.
 Run network requests and long-running work asynchronously with cancellation and
-stale-result protection. Preserve arrow keys alongside `hjkl` and never rely on
+stale-result protection. Preserve arrow-key navigation and never rely on
 color alone. Keep credentials in memory, protect the local API, sanitize errors,
 and pass only temporary loopback URLs to interchangeable external players.
 

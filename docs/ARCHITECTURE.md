@@ -111,7 +111,7 @@ service.
 
 Embedded HTML, CSS, and JavaScript provide connection forms, grid/list views,
 breadcrumbs, current-folder filtering, details, and keyboard navigation. Arrow
-keys remain available alongside `hjkl`; important information never depends on
+keys remain available; important information never depends on
 color alone. The browser does not parse WebDAV XML or hold server credentials.
 
 Rendering only presents state: no network requests, I/O, or business logic.

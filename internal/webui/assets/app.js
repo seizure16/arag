@@ -241,6 +241,7 @@
           button.setAttribute('aria-label', `${entryLabel}, ${parts.map(part => part.label).join(', ')}`);
         }
       }
+      if (entry.tvShow) button.append(watchProgress(entry.progressWatched, entry.total, `${entry.name}: present episodes watched`));
       button.append(element('span', 'entry-meta', entry.tvShow ? `${entry.progressWatched} / ${entry.total} present episodes watched` : entry.directory ? 'Folder · Open to browse' : `${state.section !== 'folders' && entry.metadata?.year ? entry.metadata.year + ' · ' : ''}${state.section === 'tv-shows' ? 'Unrecognized · ' : ''}${size(entry.size)} · ${entry.watched ? 'Watched' : 'Unwatched'}`));
       button.addEventListener('click', () => open(entry));
       const card = element('div', 'entry-card');
@@ -318,6 +319,10 @@
     state.listScroll = { left: globalThis.scrollX || 0, top: globalThis.scrollY || 0 };
     state.selected = entry;
     renderDetail();
+    $('detail').getAnimations?.().forEach(animation => animation.cancel());
+    if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      $('detail').animate?.([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180, easing: 'ease-out' });
+    }
     $('back').focus({ preventScroll: true });
     globalThis.scrollTo({ left: 0, top: 0, behavior: 'instant' });
   }
@@ -428,6 +433,15 @@
     if (current()) renderCatalog(value);
   }
 
+  function watchProgress(watched, total, label) {
+    const progress = element('progress', 'watch-progress');
+    progress.max = Math.max(1, total);
+    progress.value = Math.max(0, Math.min(watched, total));
+    progress.setAttribute('aria-label', label);
+    progress.setAttribute('aria-valuetext', `${watched} / ${total} present episodes watched`);
+    return progress;
+  }
+
   function renderEpisodes(entry) {
     const container = $('tv-episodes');
     container.hidden = !entry.tvShow;
@@ -438,11 +452,13 @@
     container.hidden = !entry.tvShow;
     if (!entry.tvShow) return;
     container.append(element('h2', '', 'Present episodes'), element('p', 'footnote', `${entry.progressWatched} / ${entry.total} present episodes watched. Only files on your server are listed.`));
+    container.children[1].append(watchProgress(entry.progressWatched, entry.total, `${entry.name}: present episodes watched`));
     for (const season of entry.seasons) {
       const group = element('details', 'tv-season');
       group.dataset.season = String(season.number);
       group.open = expanded.has(String(season.number)) || (container.dataset.show !== entry.id && entry.seasons.length === 1);
       group.append(element('summary', '', `Season ${season.number} · ${season.episodes.filter(item => item.watched).length} / ${season.episodes.length} watched`));
+      group.append(watchProgress(season.episodes.filter(item => item.watched).length, season.episodes.length, `Season ${season.number}: present episodes watched`));
       if (season.episodes.length) {
         const allWatched = season.episodes.every(episode => episode.watched);
         const toggle = element('button', 'tv-season-watched', allWatched ? 'Mark season as unwatched' : 'Mark season as watched');
@@ -605,11 +621,18 @@
     renderIdentification();
   });
 
+  const revealedPosters = new Set();
   function poster(container, metadata) {
     if (!metadata?.posterPath) return;
     const image = element('img', 'poster');
     image.alt = '';
     image.loading = 'lazy';
+    image.dataset.revealed = String(revealedPosters.has(metadata.posterPath));
+    image.addEventListener('load', () => {
+      image.dataset.revealed = 'true';
+      if (revealedPosters.size >= 2048) revealedPosters.clear();
+      revealedPosters.add(metadata.posterPath);
+    });
     image.src = `/api/poster?path=${encodeURIComponent(metadata.posterPath)}`;
     image.addEventListener('error', () => { image.hidden = true; });
     container.append(image);
@@ -806,14 +829,14 @@
   document.addEventListener('keydown', (event) => {
     if (identifying || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.busy || !state.connected || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     if (state.selected) {
-      if (state.selected.tvShow && ['ArrowDown', 'j', 'ArrowUp', 'k', 'ArrowRight', 'l', 'ArrowLeft', 'h'].includes(event.key)) {
+      if (state.selected.tvShow && ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(event.key)) {
         const nodes = [...$('tv-episodes').querySelectorAll('summary, button')];
         const index = nodes.indexOf(document.activeElement);
         event.preventDefault();
-        nodes[Math.max(0, Math.min(nodes.length - 1, index + (['ArrowDown', 'j', 'ArrowRight', 'l'].includes(event.key) ? 1 : -1)))]?.focus();
+        nodes[Math.max(0, Math.min(nodes.length - 1, index + (['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1)))]?.focus();
         return;
       }
-      if (event.key === 'Escape' || event.key === 'Backspace' || event.key === 'h') { event.preventDefault(); back(); }
+      if (event.key === 'Escape' || event.key === 'Backspace') { event.preventDefault(); back(); }
       return;
     }
     if (event.key === 'Backspace') {
@@ -821,7 +844,7 @@
       goToParent();
       return;
     }
-    const directions = { ArrowLeft: -1, h: -1, ArrowRight: 1, l: 1, ArrowUp: -1, k: -1, ArrowDown: 1, j: 1 };
+    const directions = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 };
     if (!(event.key in directions)) return;
     const nodes = [...$('entries').children].map(card => card.children[0]);
     if (!nodes.length) return;
@@ -829,7 +852,7 @@
     if (index < 0 && event.target !== $('main') && !event.target.closest('#entries')) return;
     event.preventDefault();
     let step = directions[event.key];
-    if (state.view === 'grid' && ['ArrowUp', 'k', 'ArrowDown', 'j'].includes(event.key)) {
+    if (state.view === 'grid' && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
       const cards = [...$('entries').children];
       const columns = cards.filter((card) => card.offsetTop === cards[0].offsetTop).length;
       step *= Math.max(1, columns);
